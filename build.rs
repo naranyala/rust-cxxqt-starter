@@ -12,6 +12,10 @@ fn main() {
     println!("cargo:rerun-if-env-changed=CMAKE_PREFIX_PATH");
     println!("cargo:rerun-if-env-changed=Qt6_DIR");
 
+    if env::var_os("CARGO_FEATURE_QT").is_none() {
+        return;
+    }
+
     let target = env::var("TARGET").unwrap();
     assert!(
         target.contains("windows-msvc"),
