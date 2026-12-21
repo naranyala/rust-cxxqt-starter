@@ -1,5 +1,7 @@
 # Monograph Rust Qt
 
+> TODO: check [KDAB/cxx-qt](https://github.com/KDAB/cxx-qt)
+
 A Windows desktop workspace and reusable Rust API for Qt 6 Widgets.
 The main app launches a counter, a todo list, and a monthly calendar.
 Standalone examples demonstrate the widget API and composite controls.
