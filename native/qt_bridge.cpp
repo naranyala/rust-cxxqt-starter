@@ -15,9 +15,14 @@
 #include <QWidget>
 #include <QWizard>
 #include <QWizardPage>
+#include "monograph_rust_qt/src/qt/event_bridge.cxxqt.h"
 
-using Event = void (*)(int, int, const char*);
-using Validate = int (*)(int);
+// The generated CXX-Qt QObject owns the Rust-facing event boundary.
+static monograph::EventBridge* eventBridge = nullptr;
+
+static void sendEvent(int id, int row, const char* text) {
+    if (eventBridge) eventBridge->dispatchEvent(id, row, QString::fromUtf8(text));
+}
 
 class AccordionWidget : public QWidget {
 public:
@@ -34,10 +39,9 @@ public:
 
 class ValidatedPage : public QWizardPage {
     int validator;
-    Validate validate;
 public:
-    ValidatedPage(int validator, Validate validate) : validator(validator), validate(validate) {}
-    bool validatePage() override { return !validator || validate(validator) != 0; }
+    explicit ValidatedPage(int validator) : validator(validator) {}
+    bool validatePage() override { return !validator || (eventBridge && eventBridge->validateEvent(validator)); }
 };
 
 extern "C" void* qt_window(const char* title, int width, int height) {
@@ -80,7 +84,7 @@ extern "C" void qt_set_text(void* handle, const char* text) {
     static_cast<QLabel*>(handle)->setText(QString::fromUtf8(text));
 }
 
-extern "C" void* qt_button(void* handle, const char* text, int action, Event event) {
+extern "C" void* qt_button(void* handle, const char* text, int action) {
     auto* page = static_cast<QWidget*>(handle);
     auto* button = new QPushButton(QString::fromUtf8(text), page);
     if (auto* column = qobject_cast<QVBoxLayout*>(page->layout()))
@@ -88,7 +92,7 @@ extern "C" void* qt_button(void* handle, const char* text, int action, Event eve
     else
         page->layout()->addWidget(button);
     QObject::connect(button, &QPushButton::clicked, page,
-                     [action, event]() { event(action, -1, ""); });
+                     [action]() { sendEvent(action, -1, ""); });
     return button;
 }
 
@@ -106,20 +110,20 @@ extern "C" void qt_stretch(void* handle) {
     if (auto* layout = qobject_cast<QBoxLayout*>(page->layout())) layout->addStretch(1);
 }
 
-extern "C" void* qt_edit(void* handle, const char* placeholder, int change, int submit, Event event) {
+extern "C" void* qt_edit(void* handle, const char* placeholder, int change, int submit) {
     auto* page = static_cast<QWidget*>(handle);
     auto* edit = new QLineEdit(page);
     edit->setPlaceholderText(QString::fromUtf8(placeholder));
     page->layout()->addWidget(edit);
     if (change) {
-        QObject::connect(edit, &QLineEdit::textChanged, page, [change, event](const QString& value) {
+        QObject::connect(edit, &QLineEdit::textChanged, page, [change](const QString& value) {
             const auto utf8 = value.toUtf8();
-            event(change, -1, utf8.constData());
+            sendEvent(change, -1, utf8.constData());
         });
     }
     if (submit) {
         QObject::connect(edit, &QLineEdit::returnPressed, page,
-                         [submit, event]() { event(submit, -1, ""); });
+                         [submit]() { sendEvent(submit, -1, ""); });
     }
     return edit;
 }
@@ -130,17 +134,17 @@ extern "C" void qt_edit_clear(void* handle) {
     edit->clear();
 }
 
-extern "C" void* qt_list(void* handle, int checkable, int action, Event event) {
+extern "C" void* qt_list(void* handle, int checkable, int action) {
     auto* page = static_cast<QWidget*>(handle);
     auto* list = new QListWidget(page);
     static_cast<QBoxLayout*>(page->layout())->addWidget(list, 1);
     if (checkable) {
-        QObject::connect(list, &QListWidget::itemChanged, page, [list, action, event](QListWidgetItem* item) {
-            event(action, list->row(item), item->checkState() == Qt::Checked ? "1" : "0");
+        QObject::connect(list, &QListWidget::itemChanged, page, [list, action](QListWidgetItem* item) {
+            sendEvent(action, list->row(item), item->checkState() == Qt::Checked ? "1" : "0");
         });
     } else {
-        QObject::connect(list, &QListWidget::itemActivated, page, [list, action, event](QListWidgetItem* item) {
-            event(action, list->row(item), "");
+        QObject::connect(list, &QListWidget::itemActivated, page, [list, action](QListWidgetItem* item) {
+            sendEvent(action, list->row(item), "");
         });
     }
     return list;
@@ -183,29 +187,29 @@ extern "C" void qt_tooltip(void* handle, const char* text) {
     static_cast<QWidget*>(handle)->setToolTip(QString::fromUtf8(text));
 }
 
-extern "C" void qt_escape(void* handle, int action, Event event) {
+extern "C" void qt_escape(void* handle, int action) {
     auto* page = static_cast<QWidget*>(handle);
     auto* shortcut = new QShortcut(QKeySequence(Qt::Key_Escape), page);
     shortcut->setContext(Qt::WidgetWithChildrenShortcut);
-    QObject::connect(shortcut, &QShortcut::activated, page, [action, event]() { event(action, -1, ""); });
+    QObject::connect(shortcut, &QShortcut::activated, page, [action]() { sendEvent(action, -1, ""); });
 }
 
-extern "C" void* qt_calendar(void* handle, const char* date, int action, Event event) {
+extern "C" void* qt_calendar(void* handle, const char* date, int action) {
     auto* page = static_cast<QWidget*>(handle);
     auto* calendar = new QCalendarWidget(page);
     const auto selected = QDate::fromString(QString::fromUtf8(date), Qt::ISODate);
     if (selected.isValid()) calendar->setSelectedDate(selected);
     static_cast<QBoxLayout*>(page->layout())->addWidget(calendar, 1);
-    QObject::connect(calendar, &QCalendarWidget::selectionChanged, page, [calendar, action, event]() {
+    QObject::connect(calendar, &QCalendarWidget::selectionChanged, page, [calendar, action]() {
         const auto date = calendar->selectedDate().toString(Qt::ISODate).toUtf8();
-        event(action, -1, date.constData());
+        sendEvent(action, -1, date.constData());
     });
     return calendar;
 }
 
-extern "C" void qt_calendar_notify(void* handle, int action, Event event) {
+extern "C" void qt_calendar_notify(void* handle, int action) {
     const auto date = static_cast<QCalendarWidget*>(handle)->selectedDate().toString(Qt::ISODate).toUtf8();
-    event(action, -1, date.constData());
+    sendEvent(action, -1, date.constData());
 }
 
 extern "C" int qt_calendar_set_date(void* handle, const char* date) {
@@ -273,10 +277,9 @@ extern "C" void* qt_wizard(void* handle, const char* title) {
     return wizard;
 }
 
-extern "C" void* qt_wizard_page(void* handle, const char* title, const char* subtitle,
-                                 int validator, Validate validate) {
+extern "C" void* qt_wizard_page(void* handle, const char* title, const char* subtitle, int validator) {
     auto* wizard = static_cast<QWizard*>(handle);
-    auto* page = new ValidatedPage(validator, validate);
+    auto* page = new ValidatedPage(validator);
     page->setTitle(QString::fromUtf8(title));
     page->setSubTitle(QString::fromUtf8(subtitle));
     new QVBoxLayout(page);
@@ -294,6 +297,8 @@ extern "C" int qt_run(void* (*setup)()) {
     char app_name[] = "monograph_rust_qt";
     char* argv[] = {app_name, nullptr};
     QApplication app(argc, argv);
+    monograph::EventBridge bridge;
+    eventBridge = &bridge;
     app.setStyleSheet(R"(
         QWidget { background: #f5f7fb; color: #1e293b; font-family: "Segoe UI"; font-size: 14px; }
         QLabel#heading { font-size: 26px; font-weight: 600; color: #172554; }
@@ -310,9 +315,13 @@ extern "C" int qt_run(void* (*setup)()) {
         QToolButton:checked { background: #dbeafe; }
     )");
     auto* window = static_cast<QWidget*>(setup());
-    if (!window) return 1;
+    if (!window) {
+        eventBridge = nullptr;
+        return 1;
+    }
     window->show();
     const int result = app.exec();
     delete window;
+    eventBridge = nullptr;
     return result;
 }

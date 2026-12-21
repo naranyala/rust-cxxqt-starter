@@ -3,11 +3,12 @@
 //! Run the application on the main thread. Widgets belong to their window and
 //! remain valid until `run` returns. Using a handle afterward is rejected.
 mod ffi;
+mod event_bridge;
 
 use std::{
     cell::RefCell,
     collections::HashMap,
-    ffi::{CStr, CString, c_char},
+    ffi::CString,
     marker::PhantomData,
     panic::{AssertUnwindSafe, catch_unwind},
     ptr::NonNull,
@@ -97,31 +98,23 @@ fn register_validator(callback: impl Fn() -> bool + 'static) -> i32 {
     })
 }
 
-extern "C" fn validate(id: i32) -> i32 {
+fn validate(id: i32) -> bool {
     let callback = RUNTIME.with(|runtime| runtime.borrow().validators.get(&id).cloned());
     match callback {
         Some(callback) => match catch_unwind(AssertUnwindSafe(|| callback())) {
-            Ok(valid) => i32::from(valid),
+            Ok(valid) => valid,
             Err(_) => {
                 log::error!("A Qt wizard validator panicked");
-                0
+                false
             }
         },
-        None => 0,
+        None => false,
     }
 }
 
-extern "C" fn dispatch(id: i32, row: i32, text: *const c_char) {
+fn dispatch(id: i32, row: i32, text: String) {
     let callback = RUNTIME.with(|runtime| runtime.borrow().callbacks.get(&id).cloned());
     if let Some(callback) = callback {
-        // The bridge keeps the UTF-8 string alive for this call.
-        let text = if text.is_null() {
-            String::new()
-        } else {
-            unsafe { CStr::from_ptr(text) }
-                .to_string_lossy()
-                .into_owned()
-        };
         if catch_unwind(AssertUnwindSafe(|| callback(row, text))).is_err() {
             log::error!("A Qt event callback panicked");
         }
@@ -311,7 +304,7 @@ impl Container {
 
     pub fn button(self, text: &str, clicked: impl Fn() + 'static) -> Button {
         let id = register(move |_, _| clicked());
-        let ptr = unsafe { ffi::qt_button(self.0.get(), string(text).as_ptr(), id, dispatch) };
+        let ptr = unsafe { ffi::qt_button(self.0.get(), string(text).as_ptr(), id) };
         // The bridge returns the button widget.
         Button(Raw::new(ptr))
     }
@@ -330,7 +323,6 @@ impl Container {
                 string(placeholder).as_ptr(),
                 change,
                 submit,
-                dispatch,
             )
         }))
     }
@@ -345,7 +337,7 @@ impl Container {
                 });
             }
         });
-        let ptr = unsafe { ffi::qt_list(self.0.get(), i32::from(checkable), id, dispatch) };
+        let ptr = unsafe { ffi::qt_list(self.0.get(), i32::from(checkable), id) };
         List {
             raw: Raw::new(ptr),
             checkable,
@@ -354,7 +346,7 @@ impl Container {
 
     pub fn calendar(self, date: &str, changed: impl Fn(String) + 'static) -> Calendar {
         let id = register(move |_, date| changed(date));
-        let ptr = unsafe { ffi::qt_calendar(self.0.get(), string(date).as_ptr(), id, dispatch) };
+        let ptr = unsafe { ffi::qt_calendar(self.0.get(), string(date).as_ptr(), id) };
         Calendar {
             raw: Raw::new(ptr),
             callback: id,
@@ -363,7 +355,7 @@ impl Container {
 
     pub fn on_escape(self, callback: impl Fn() + 'static) {
         let id = register(move |_, _| callback());
-        unsafe { ffi::qt_escape(self.0.get(), id, dispatch) }
+        unsafe { ffi::qt_escape(self.0.get(), id) }
     }
 }
 
@@ -407,7 +399,6 @@ impl Wizard {
                 string(title).as_ptr(),
                 string(subtitle).as_ptr(),
                 id,
-                validate,
             )
         }))
     }
@@ -454,7 +445,7 @@ impl List {
 impl Calendar {
     /// Notify the change handler of the current selection.
     pub fn notify(self) {
-        unsafe { ffi::qt_calendar_notify(self.raw.get(), self.callback, dispatch) }
+        unsafe { ffi::qt_calendar_notify(self.raw.get(), self.callback) }
     }
     /// Select an ISO date. Returns false for an invalid date.
     pub fn set_date(self, date: &str) -> bool {

@@ -1,8 +1,9 @@
 # Monograph Rust Qt
 
 A Windows desktop workspace and reusable Rust API for Qt 6 Widgets.
-The main app launches a counter, a todo list, and a monthly calendar.
-Standalone examples demonstrate the widget API and composite controls.
+The launcher discovers every demo module in `src/demos/`. It includes the
+counter, todo list, monthly calendar, accordion, modal popup, and form wizard.
+Standalone examples also demonstrate the widget API and composite controls.
 
 ## Quick start
 
@@ -80,6 +81,35 @@ search field. Use **Back to launcher** or Escape to return.
 Counter values, tasks, and the selected date are saved in the application
 configuration directory as `settings.json`. Undo and redo history lasts for the
 current session.
+
+### Add a launcher demo
+
+Create a lowercase Rust file such as `src/demos/greeting.rs`. Export a
+`PROJECT` descriptor and provide its build function. Cargo discovers the file
+automatically on the next build.
+
+```rust
+use crate::launcher::Project;
+use monograph_rust_qt::qt::{Container, LabelRole, Window};
+
+pub const PROJECT: Project = Project {
+    title: "Greeting",
+    description: "Display a greeting.",
+    order: 70,
+    build,
+};
+
+fn build(_: Window, page: Container) {
+    let message = page.label("Hello", LabelRole::Value);
+    page.button("Greet", move || message.set_text("Hello from Rust"));
+    page.stretch();
+}
+```
+
+The launcher adds the heading and back navigation, builds the page on first
+open, and retains it for the rest of the session. Entries are sorted by
+`order` and title. Search includes titles and descriptions. Files under
+`examples/` remain standalone Cargo examples and are not scanned.
 
 ## Run the examples
 
@@ -256,13 +286,14 @@ cargo test --no-default-features --lib
 | --- | --- |
 | [`src/main.rs`](src/main.rs) | Workspace pages and event handlers |
 | [`src/launcher.rs`](src/launcher.rs) | Project catalog and search |
+| [`src/demos/`](src/demos/) | Automatically discovered launcher demos |
 | [`src/settings.rs`](src/settings.rs) | Workspace settings model |
 | [`src/qt.rs`](src/qt.rs) | Typed Qt Widgets API |
 | [`src/qt/ffi.rs`](src/qt/ffi.rs) | Private C interface declarations |
 | [`src/utilities.rs`](src/utilities.rs) | JSON storage, search, and history |
 | [`native/qt_bridge.cpp`](native/qt_bridge.cpp) | Qt Widgets C++ bridge |
 | [`native/CMakeLists.txt`](native/CMakeLists.txt) | Native build configuration |
-| [`build.rs`](build.rs) | Cargo and CMake integration |
+| [`build.rs`](build.rs) | Demo discovery and Cargo/CMake integration |
 | [`examples/`](examples/) | Standalone demos |
 
 The default `qt` Cargo feature enables the bridge. Disable default features
