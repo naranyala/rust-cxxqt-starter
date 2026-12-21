@@ -1,26 +1,31 @@
-use monograph_rust_qt::qt::{self, LabelRole};
-use std::{cell::Cell, rc::Rc};
+use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
+
+// Keep the library crate linked so its QML module initializers are available.
+use monograph_rust_qt as _;
+
+monograph_rust_qt::init_qt!();
 
 fn main() {
-    let code = qt::run("Counter example", 400, 260, |window| {
-        let page = window.page();
-        page.label("Counter", LabelRole::Heading);
-        let value = page.label("0", LabelRole::Value);
-        let count = Rc::new(Cell::new(0_u64));
-        let controls = page.row();
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
 
-        let increment = Rc::clone(&count);
-        controls.button("Increment", move || {
-            increment.set(increment.get().saturating_add(1));
-            value.set_text(&increment.get().to_string());
-        });
+    let mut app = QGuiApplication::new();
+    let mut engine = QQmlApplicationEngine::new();
 
-        controls.button("Reset", move || {
-            count.set(0);
-            value.set_text("0");
-        });
-        page.stretch();
-        window.show(page);
-    });
-    std::process::exit(code);
+    if let Some(app) = app.as_mut() {
+        app.set_application_name(&QString::from("Counter example"));
+    }
+    if let Some(app) = app.as_mut() {
+        app.set_organization_name(&QString::from("Monograph"));
+    }
+    if let Some(engine) = engine.as_mut() {
+        engine.load(&QUrl::from(
+            "qrc:/qt/qml/com/monograph/workspace/qml/examples/CounterExample.qml",
+        ));
+    }
+
+    let exit_code = match app.as_mut() {
+        Some(app) => app.exec(),
+        None => 1,
+    };
+    std::process::exit(exit_code);
 }
