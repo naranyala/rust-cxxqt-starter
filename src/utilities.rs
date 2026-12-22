@@ -96,6 +96,7 @@ pub fn fuzzy_rank<T, S: AsRef<str>>(query: &str, items: &[T], key: impl Fn(&T) -
 }
 
 /// Bounded undo and redo history for a value.
+#[derive(Debug)]
 pub struct History<T> {
     current: T,
     undo: Vec<T>,
