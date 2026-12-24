@@ -21,6 +21,13 @@ verified to launch the visible `Monograph Workspace` X11 window on a Wayland
 session via xcb (XWayland). Items that explicitly depend on the Windows MSVC
 kit or a release deployment are still pending and remain unchecked.
 
+Local follow-up (2026-12-22, Windows, no Qt kit installed): resolved merge
+conflicts in favor of the cxx-qt/QML migration and removed leftover legacy
+Widgets/C++ bridge artifacts. Verified `cargo fmt --check`,
+`cargo test --no-default-features --lib`, `cargo clippy --no-default-features --lib -- -D warnings`,
+and `cargo doc --no-deps --no-default-features`. Qt-enabled build/tests/release
+and GUI parity remain blocked here because `qmake`/Qt 6.8.3 MSVC kit is not installed.
+
 ---
 
 ## Phase 0 — Spike and prerequisites

@@ -1,4 +1,4 @@
-//! Monograph Rust Qt — Qt-free application logic and optional Qt bindings.
+//! Monograph Rust Qt - Qt-free application logic and optional Qt bindings.
 
 pub mod app;
 #[cfg(feature = "qt")]

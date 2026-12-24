@@ -3,22 +3,46 @@ set -euo pipefail
 
 cd -- "$(dirname -- "$0")"
 
-case "${OSTYPE:-}" in
-msys* | cygwin* | win32*)
+is_windows_shell() {
+  case "${OSTYPE:-}" in
+    msys*|cygwin*|win32*) return 0 ;;
+  esac
+  case "$(uname -s 2>/dev/null || echo unknown)" in
+    MINGW*|MSYS*|CYGWIN*) return 0 ;;
+  esac
+  return 1
+}
+
+if is_windows_shell; then
+  # Git Bash / MSYS / Cygwin on Windows: prefer the Windows launcher for
+  # MSVC/PATH quirks, but allow direct cargo launch when qmake is already set.
+  if [[ -n "${QMAKE:-}" ]] && command -v cargo >/dev/null 2>&1; then
+    export QT_VERSION_MAJOR="${QT_VERSION_MAJOR:-6}"
+    exec cargo run --locked --bin monograph_rust_qt -- "$@"
+  fi
   MSYS2_ARG_CONV_EXCL='*' exec cmd.exe /d /c run.bat "$@"
-  ;;
-esac
+fi
+
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "Cargo was not found. Install the Rust toolchain first." >&2
+  exit 1
+fi
 
 qmake_candidates=()
 if [[ -n "${QMAKE:-}" ]]; then
   qmake_candidates+=("$QMAKE")
 fi
 if [[ -n "${QT_KIT:-}" ]]; then
-  qmake_candidates+=("$QT_KIT/bin/qmake")
+  qmake_candidates+=(
+    "$QT_KIT/bin/qmake"
+    "$QT_KIT/bin/qmake6"
+    "$QT_KIT/bin/qmake.exe"
+  )
 fi
 qmake_candidates+=(
   "$PWD/target/qt/6.8.3/gcc_64/bin/qmake"
   /usr/bin/qmake6
+  /usr/bin/qmake-qt6
   /usr/bin/qmake
   /usr/local/bin/qmake6
   /usr/local/bin/qmake
@@ -31,6 +55,9 @@ for candidate in "${qmake_candidates[@]}"; do
     break
   fi
 done
+if [[ -z "$qmake" ]]; then
+  qmake="$(command -v qmake6 2>/dev/null || command -v qmake-qt6 2>/dev/null || command -v qmake 2>/dev/null || true)"
+fi
 
 if [[ -z "$qmake" ]]; then
   echo "Qt 6 qmake was not found. Set QMAKE or QT_KIT, or run requirements-install.sh." >&2
@@ -43,9 +70,12 @@ qt_plugins="$("$qmake" -query QT_INSTALL_PLUGINS)"
 qt_qml="$("$qmake" -query QT_INSTALL_QML)"
 
 export QMAKE="$qmake"
-export QT_VERSION_MAJOR=6
+export QT_VERSION_MAJOR="${QT_VERSION_MAJOR:-6}"
 export PATH="$qt_bins:$PATH"
 export LD_LIBRARY_PATH="$qt_libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  export DYLD_LIBRARY_PATH="$qt_libs${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+fi
 export QT_PLUGIN_PATH="$qt_plugins${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
 export QML_IMPORT_PATH="$qt_qml${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}"
 
@@ -100,6 +130,9 @@ if [[ -z "${QT_QPA_PLATFORM:-}" && -d "$qt_plugins/platforms" ]]; then
   fi
 fi
 
+# Rebuild only when sources are newer than the binary. cxx-qt emits
+# rerun-if-changed for the manifest directory, which on some network/FUSE mounts
+# makes Cargo consider every invocation dirty even when nothing changed.
 app_bin="./target/debug/monograph_rust_qt"
 needs_build=0
 if [[ ! -x "$app_bin" ]]; then

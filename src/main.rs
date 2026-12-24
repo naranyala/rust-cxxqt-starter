@@ -1,4 +1,4 @@
-use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
+﻿use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 
 // Keep the library crate linked so its QML module initializers are available.
 use monograph_rust_qt as _;

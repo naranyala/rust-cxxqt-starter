@@ -1,12 +1,11 @@
-#[cfg(feature = "qt")]
+﻿#[cfg(feature = "qt")]
 fn main() {
+    use cxx_qt_build::{CxxQtBuilder, QmlModule};
     use std::env;
 
     if env::var_os("CARGO_FEATURE_QT").is_none() {
         return;
     }
-
-    use cxx_qt_build::{CxxQtBuilder, QmlModule};
 
     CxxQtBuilder::new_qml_module(
         QmlModule::new("com.monograph.workspace")

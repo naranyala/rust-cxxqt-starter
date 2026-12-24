@@ -2,6 +2,7 @@
 
 use crate::utilities::fuzzy_rank;
 
+/// A launcher entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Project {
     Counter,
@@ -30,21 +31,49 @@ impl Project {
 
     pub fn description(self) -> &'static str {
         match self {
-            Self::Counter => "Track a number",
-            Self::Todo => "Manage tasks",
-            Self::Calendar => "Pick a date",
+            Self::Counter => "Track a number with undo and redo.",
+            Self::Todo => "Add tasks and check them off.",
+            Self::Calendar => "Browse months and pick a date.",
         }
     }
 }
 
 pub fn search(query: &str) -> Vec<Project> {
     let projects = Project::ALL;
-    let mut indices = fuzzy_rank(query, &projects, |project| project.title());
-    for index in fuzzy_rank(query, &projects, |project| project.description()) {
+    let query_trimmed = query.trim();
+    if query_trimmed.is_empty() {
+        return projects.to_vec();
+    }
+
+    let mut indices = fuzzy_rank(query_trimmed, &projects, |project| project.title());
+    for index in fuzzy_rank(query_trimmed, &projects, |project| project.description()) {
         if !indices.contains(&index) {
             indices.push(index);
         }
     }
+
+    // Fallback: case-insensitive substring match for queries that don't fuzzy-match well
+    // (for example multi-word phrases like "manage tasks").
+    let needle = query_trimmed.to_ascii_lowercase();
+    for (index, project) in projects.iter().enumerate() {
+        if indices.contains(&index) {
+            continue;
+        }
+        let haystack = format!(
+            "{} {}",
+            project.title().to_ascii_lowercase(),
+            project.description().to_ascii_lowercase()
+        );
+        if haystack.contains(&needle)
+            || needle
+                .split_whitespace()
+                .filter(|part| part.len() >= 3)
+                .any(|part| haystack.contains(part))
+        {
+            indices.push(index);
+        }
+    }
+
     indices.into_iter().map(|index| projects[index]).collect()
 }
 
