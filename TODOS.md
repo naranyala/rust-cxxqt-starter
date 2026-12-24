@@ -16,8 +16,10 @@ Target stack:
 
 Verification note: on 2026-12-22 the Cargo-only build, native tests, clippy,
 docs, headless main/example smoke tests, and settings persistence/invalid-JSON
-checks passed on Linux with Qt 6.8.3 (GCC). Items that explicitly depend on the
-Windows MSVC kit or a release deployment are still pending and remain unchecked.
+checks passed on Linux with Qt 6.8.3 (GCC). On 2026-12-24 `./run.sh` was also
+verified to launch the visible `Monograph Workspace` X11 window on a Wayland
+session via xcb (XWayland). Items that explicitly depend on the Windows MSVC
+kit or a release deployment are still pending and remain unchecked.
 
 ---
 
@@ -40,7 +42,8 @@ Windows MSVC kit or a release deployment are still pending and remain unchecked.
   the bridge code.
 - [x] Decide whether Windows-only guards in `build.rs`/scripts are dropped now
   or after Windows parity is signed off. (cxx-qt itself supports Linux/macOS;
-  `build.rs` is cross-platform and the `.sh` wrappers are left as-is.)
+  `build.rs` is cross-platform and the `.sh` scripts now run natively on
+  Linux/macOS while delegating to the batch scripts on Windows.)
 
 ## Phase 1 — Build system switch
 
@@ -181,8 +184,8 @@ Windows MSVC kit or a release deployment are still pending and remain unchecked.
     invalid JSON falls back to defaults without overwriting.
   - [ ] Examples: accordion exclusivity, modal dialog accept/cancel, wizard
     validation prevents invalid name/email progression.
-- [ ] Optional follow-up (if portability is desired): add Linux/macOS build
-  instructions and/or remove Windows-only script guards after verification.
+- [x] Add Linux/macOS native build/run support and remove Windows-only script
+  guards (verified on Linux Wayland/XWayland with Qt 6.8.3 GCC).
 
 ## Definition of done
 

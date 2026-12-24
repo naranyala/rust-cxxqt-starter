@@ -8,37 +8,54 @@ keyboard handling. There is no C++ Widgets layer and no hand-written C FFI.
 The main window opens a launcher, counter, todo list, and monthly calendar.
 Standalone examples demonstrate a cxx-qt model and reusable QML components.
 
-## Quick start (Windows)
+## Quick start
 
-Install the prerequisites below, then run the installer from the project root.
+### Linux / macOS
+
+From the project root:
+
+```bash
+./requirements-install.sh
+./run.sh
+```
+
+`requirements-install.sh` installs a project-local Qt 6.8.3 GCC kit into
+`target/qt/` using `aqtinstall` (`linux_gcc_64`, `qtbase`, `icu`,
+`qtdeclarative`) when no kit is present, then runs `cargo fetch --locked`.
+
+`run.sh` discovers `qmake` from `QMAKE`, `QT_KIT`, the project-local kit, or
+system locations, exports the Qt environment derived from `qmake -query`,
+builds the binary when sources are newer, and launches it. On Wayland sessions
+it automatically falls back to `xcb` (XWayland) when the selected Qt kit has no
+Wayland platform plugin, and on Linux xcb it preloads the `libxkbcommon.so.0`
+matching `libxkbcommon-x11` if a shadowed copy would otherwise crash Qt at
+startup. Set `QT_QPA_PLATFORM` explicitly to override platform selection.
+
+### Windows
 
 ```powershell
 .\requirements-install.bat
 .\run.bat
 ```
 
-The same workflow works from Git Bash on Windows.
-
-```bash
-bash requirements-install.sh
-bash run.sh
-```
+From Git Bash on Windows, `bash requirements-install.sh` and `bash run.sh`
+delegate to those batch scripts.
 
 `requirements-install.bat` downloads a project-local Qt 6.8.3 MSVC x64 kit
 into `target/qt/` with the `qtbase` and `qtdeclarative` archives, then runs
 `cargo fetch --locked`. `run.bat` sets `QMAKE`, adds the Qt `bin` directory to
 `PATH`, sets `QT_VERSION_MAJOR=6`, and launches the binary with
-`cargo run --locked`. The `.sh` files are thin wrappers around those batch
-scripts.
+`cargo run --locked`.
 
 ### Prerequisites
 
-* Windows x64 and the `x86_64-pc-windows-msvc` Rust toolchain with Cargo.
-* Visual Studio 2022 or Build Tools for Visual Studio 2022 with Desktop
-  development with C++ and the Windows SDK.
-* Python 3 with `venv` so the installer can download Qt when the local kit is
-  absent.
+* Rust toolchain with Cargo matching the target platform (GCC on Linux,
+  `x86_64-pc-windows-msvc` on Windows).
+* Python 3 with `venv` for the Qt installer on Linux, or on Windows when the
+  local kit is absent.
 * Internet access for the installer and the initial Cargo download.
+* On Windows: Visual Studio 2022 or Build Tools for Visual Studio 2022 with
+  Desktop development with C++ and the Windows SDK.
 
 Qt 6.8.x must provide Core, Gui, Qml, Quick, Quick Controls 2, and Quick
 Layouts. The local kit includes these through `qtdeclarative`. Qt and the Rust
@@ -46,8 +63,8 @@ toolchain must match architecture and compiler. CMake is **not** required: the
 static QML module and the cxx-qt bridge are built by Cargo through
 `cxx-qt-build`, which locates Qt via `QMAKE`.
 
-On Linux or macOS, install a Qt 6.8.x development kit with the same modules
-and point `QMAKE` at its `qmake` binary.
+On Linux or macOS, a system Qt 6.8.x development kit with the same modules can
+also be used by setting `QMAKE` or `QT_KIT`.
 
 ## Manual build
 
@@ -60,7 +77,8 @@ $env:QT_VERSION_MAJOR = "6"
 cargo run --locked --bin monograph_rust_qt
 ```
 
-For an existing Qt kit, set `QMAKE` directly or pass `QT_KIT` to `run.bat`:
+For an existing Qt kit, set `QMAKE` directly or pass `QT_KIT` to `run.bat` /
+`run.sh`:
 
 ```powershell
 $env:QT_KIT = 'C:\Qt\6.8.3\msvc2022_64'
