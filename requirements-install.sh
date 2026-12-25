@@ -43,8 +43,7 @@ if [ -n "${QMAKE:-}" ]; then
   echo "Dependencies are ready. Qt qmake detected at: $QMAKE"
   echo "Run: bash run.sh"
 else
-  echo "Rust dependencies are ready, but Qt 6 qmake was not found."
-  echo "Install a Qt 6.8.x kit with Core/Gui/Qml/Quick/QuickControls2/Layouts, then run:"
-  echo "  export QMAKE=/path/to/Qt/6.8.3/<kit>/bin/qmake"
-  echo "  bash run.sh"
+  echo "Rust dependencies are ready. build.rs will auto-detect qmake from QMAKE, ./.qt, target/qt, or PATH."
+  echo "If no Qt kit is present, install a Qt 6.8.x development kit with"
+  echo "Core/Gui/Qml/Quick/QuickControls2/Layouts, then run: bash run.sh"
 fi

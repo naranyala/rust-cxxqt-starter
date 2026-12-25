@@ -1,3 +1,5 @@
 /target/
+/.qt/
+/.cargo/config.toml
 /aqtinstall.log
 /.qmlls.ini

@@ -3,6 +3,7 @@ name = "monograph_rust_qt"
 version = "0.1.0"
 edition = "2024"
 build = "build.rs"
+default-run = "monograph_rust_qt"
 
 [features]
 default = ["qt"]
@@ -42,4 +43,5 @@ serde_json = "1"
 tempfile = "3"
 
 [build-dependencies]
-cxx-qt-build = { version = "0.10", optional = true }
+# link_qt_object_files is required for statically linking Qt 6 object files.
+cxx-qt-build = { version = "0.10", features = ["link_qt_object_files"], optional = true }
