@@ -20,7 +20,12 @@ pub struct Todo {
 }
 
 pub fn settings_path() -> Result<PathBuf> {
-    config_path("com", "Monograph", "Monograph Rust Qt", "settings.json")
+    config_path(
+        "com",
+        "RustCxxQtStarter",
+        "Rust cxx-qt Starter",
+        "settings.json",
+    )
 }
 
 pub fn load(path: &Path) -> Result<Settings> {

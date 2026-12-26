@@ -4,9 +4,10 @@ use std::path::PathBuf;
 /// Location and persistence helper for the shared `settings.json` file.
 ///
 /// Each model owns its domain state and merges only its own field when saving,
-/// so models never need a shared global state object.
+/// so models never need a shared global state object. Reloading before each
+/// write merges changes made by other models that share the same file.
 #[derive(Clone, Debug, Default)]
-pub struct SettingsStore {
+pub(crate) struct SettingsStore {
     path: Option<PathBuf>,
 }
 
@@ -16,21 +17,27 @@ impl SettingsStore {
     /// A missing file yields defaults and a writable path. An unreadable or
     /// invalid file yields defaults with persistence disabled so the file is
     /// not overwritten.
-    pub fn load() -> (Self, Settings) {
-        match settings::settings_path().and_then(|path| {
-            let settings = settings::load(&path)?;
-            Ok((path, settings))
-        }) {
-            Ok((path, settings)) => (Self { path: Some(path) }, settings),
+    pub(crate) fn load() -> (Self, Settings) {
+        let (path, settings) = match settings::settings_path() {
+            Ok(path) => match settings::load(&path) {
+                Ok(settings) => (Some(path), settings),
+                Err(error) => {
+                    log::warn!("Settings unavailable; changes will not be saved: {error:#}");
+                    (None, Settings::default())
+                }
+            },
             Err(error) => {
-                log::warn!("Settings unavailable; changes will not be saved: {error:#}");
-                (Self::default(), Settings::default())
+                log::warn!("Settings path unavailable; changes will not be saved: {error:#}");
+                (None, Settings::default())
             }
-        }
+        };
+        (Self { path }, settings)
     }
 
     /// Reload the file, apply `change`, and save atomically.
-    pub fn update(&self, change: impl FnOnce(&mut Settings)) {
+    ///
+    /// No-op when persistence is disabled (e.g. invalid settings file on load).
+    pub(crate) fn update(&self, change: impl FnOnce(&mut Settings)) {
         let Some(path) = &self.path else {
             return;
         };

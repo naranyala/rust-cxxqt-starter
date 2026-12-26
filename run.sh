@@ -25,7 +25,7 @@ if is_windows_shell; then
   # MSVC/PATH quirks, but allow direct cargo launch when qmake is already set.
   if [[ -n "${QMAKE:-}" ]] && command -v cargo >/dev/null 2>&1; then
     export QT_VERSION_MAJOR="${QT_VERSION_MAJOR:-6}"
-    exec cargo run --locked --bin monograph_rust_qt -- "$@"
+    exec cargo run --locked --bin rust_cxxqt_starter -- "$@"
 >>>>>>> 5e61709f1d31a24e31217e26b1d1fec9da9778b4
   fi
   if [[ $# -gt 0 && "$1" == -* ]]; then
@@ -151,7 +151,7 @@ fi
 # Rebuild only when sources are newer than the binary. cxx-qt emits
 # rerun-if-changed for the manifest directory, which on some network/FUSE mounts
 # makes Cargo consider every invocation dirty even when nothing changed.
-app_bin="./target/debug/monograph_rust_qt"
+app_bin="./target/debug/rust_cxxqt_starter"
 needs_build=0
 if [[ ! -x "$app_bin" ]]; then
   needs_build=1
@@ -164,7 +164,7 @@ else
   done < <(find src qml build.rs Cargo.toml Cargo.lock "$qmake" -type f -print0)
 fi
 if [[ "$needs_build" -eq 1 ]]; then
-  cargo build --locked --bin monograph_rust_qt
+  cargo build --locked --bin rust_cxxqt_starter
 fi
 
 # On some Linux systems a manually installed libxkbcommon in /usr/local shadows

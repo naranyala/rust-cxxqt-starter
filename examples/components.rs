@@ -1,9 +1,9 @@
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 
 // Keep the library crate linked so its QML module initializers are available.
-use monograph_rust_qt as _;
+use rust_cxxqt_starter as _;
 
-monograph_rust_qt::init_qt!();
+rust_cxxqt_starter::init_qt!();
 
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
@@ -15,11 +15,11 @@ fn main() {
         app.set_application_name(&QString::from("Qt Components Demo"));
     }
     if let Some(app) = app.as_mut() {
-        app.set_organization_name(&QString::from("Monograph"));
+        app.set_organization_name(&QString::from("RustCxxQtStarter"));
     }
     if let Some(engine) = engine.as_mut() {
         engine.load(&QUrl::from(
-            "qrc:/qt/qml/com/monograph/workspace/qml/examples/ComponentsExample.qml",
+            "qrc:/qt/qml/com/rustcxxqt/starter/qml/examples/ComponentsExample.qml",
         ));
     }
 

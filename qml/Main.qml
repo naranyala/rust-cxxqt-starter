@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-import com.monograph.workspace 1.0
+import com.rustcxxqt.starter 1.0
 
 ApplicationWindow {
     id: root
@@ -11,7 +11,7 @@ ApplicationWindow {
     minimumWidth: 560
     minimumHeight: 420
     visible: true
-    title: qsTr("Monograph Workspace")
+    title: qsTr("Rust cxx-qt Starter")
     color: "#f5f7fb"
     font.family: "Segoe UI"
     font.pixelSize: 14

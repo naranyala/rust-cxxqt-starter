@@ -10,6 +10,16 @@ fn find_qmake() -> Option<std::path::PathBuf> {
         }
     }
 
+    // QT_KIT convenience variable (used by the run scripts).
+    if let Ok(kit) = env::var("QT_KIT") {
+        for rel in ["bin/qmake.exe", "bin/qmake", "bin/qmake6", "bin/qmake-qt6"] {
+            let path = PathBuf::from(&kit).join(rel);
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+    }
+
     // Project-local Qt kits, e.g. target/qt/6.8.3/msvc2022_64/bin/qmake.exe
     // (installed by requirements-install.bat) or .qt/6.8.3/gcc_64/bin/qmake.
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap_or_default());
@@ -77,7 +87,7 @@ fn prepare_qt_env() {
             3) Ensure qmake is on PATH\n\
             4) Set QMAKE to the full qmake path, then rerun cargo\n\n\
             Windows PowerShell example:\n  $env:QMAKE = 'C:/Qt/6.8.3/msvc2022_64/bin/qmake.exe'\n  cargo run\n\n\
-            Diagnostics: powershell -ExecutionPolicy Bypass -File scripts/doctor-windows.ps1\n"
+            Diagnostics:\n  Windows: powershell -ExecutionPolicy Bypass -File scripts/doctor-windows.ps1\n  Linux/macOS: bash scripts/doctor-unix.sh\n"
         )
     });
 
@@ -107,7 +117,7 @@ fn main() {
     prepare_qt_env();
 
     CxxQtBuilder::new_qml_module(
-        QmlModule::new("com.monograph.workspace")
+        QmlModule::new("com.rustcxxqt.starter")
             .version(1, 0)
             .qml_files([
                 "qml/Main.qml",

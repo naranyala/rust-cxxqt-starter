@@ -1,3 +1,8 @@
+//! Launcher QObject bridge.
+//!
+//! Read-only project results derived from `app::launcher::search`. Query updates
+//! are deduped to avoid redundant recomputation/signals.
+
 use crate::app::launcher;
 use core::pin::Pin;
 use cxx_qt::CxxQtType;
@@ -16,13 +21,18 @@ pub mod qobject {
         #[qobject]
         #[qml_element]
         #[qproperty(QString, query, READ, WRITE = set_query, NOTIFY = query_changed)]
-        #[qproperty(QList_QVariant, results)]
+        #[qproperty(QList_QVariant, results, READ, NOTIFY = results_changed)]
         type LauncherModel = super::LauncherModelRust;
 
         #[qsignal]
         #[cxx_name = "queryChanged"]
         fn query_changed(self: Pin<&mut LauncherModel>);
 
+        #[qsignal]
+        #[cxx_name = "resultsChanged"]
+        fn results_changed(self: Pin<&mut LauncherModel>);
+
+        #[qinvokable]
         #[cxx_name = "setQuery"]
         fn set_query(self: Pin<&mut LauncherModel>, query: QString);
     }
@@ -42,36 +52,44 @@ impl Default for LauncherModelRust {
     }
 }
 
+fn project_to_qvariant(project: launcher::Project) -> QVariant {
+    let mut entry = QMap::<QMapPair_QString_QVariant>::default();
+    entry.insert(
+        QString::from("id"),
+        QVariant::from(&QString::from(project.id())),
+    );
+    entry.insert(
+        QString::from("title"),
+        QVariant::from(&QString::from(project.title())),
+    );
+    entry.insert(
+        QString::from("description"),
+        QVariant::from(&QString::from(project.description())),
+    );
+    QVariant::from(&entry)
+}
+
 fn build_results(query: &str) -> QList<QVariant> {
     let mut results = QList::<QVariant>::default();
     for project in launcher::search(query) {
-        let mut entry = QMap::<QMapPair_QString_QVariant>::default();
-        entry.insert(
-            QString::from("id"),
-            QVariant::from(&QString::from(project.id())),
-        );
-        entry.insert(
-            QString::from("title"),
-            QVariant::from(&QString::from(project.title())),
-        );
-        entry.insert(
-            QString::from("description"),
-            QVariant::from(&QString::from(project.description())),
-        );
-        results.append(QVariant::from(&entry));
+        results.append(project_to_qvariant(project));
     }
     results
 }
 
 impl qobject::LauncherModel {
     pub fn set_query(mut self: Pin<&mut Self>, query: QString) {
-        if self.as_ref().query == query {
+        // Avoid redundant work/signals when QML re-assigns the same query.
+        if self.as_ref().rust().query == query {
             return;
         }
-        let text = query.to_string();
-        let results = build_results(&text);
-        self.as_mut().rust_mut().query = query;
-        self.as_mut().set_results(results);
+        let results = build_results(&query.to_string());
+        {
+            let mut rust = self.as_mut().rust_mut();
+            rust.query = query;
+            rust.results = results;
+        }
         self.as_mut().query_changed();
+        self.as_mut().results_changed();
     }
 }

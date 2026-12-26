@@ -1,3 +1,9 @@
+//! Todo `QAbstractListModel` bridge.
+//!
+//! Adapts `app::todo::TodoList` to Qt's list-model contract. Row/index inputs
+//! are bounds-checked, mutations emit balanced model signals, and only real
+//! changes are persisted.
+
 use crate::app::todo::TodoList;
 use crate::bridge::store::SettingsStore;
 use core::pin::Pin;
@@ -39,8 +45,12 @@ pub mod qobject {
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
-        #[qproperty(i32, count)]
+        #[qproperty(i32, count, READ, NOTIFY = count_changed)]
         type TodoModel = super::TodoModelRust;
+
+        #[qsignal]
+        #[cxx_name = "countChanged"]
+        fn count_changed(self: Pin<&mut TodoModel>);
     }
 
     extern "RustQt" {
@@ -60,17 +70,20 @@ pub mod qobject {
     }
 
     extern "RustQt" {
+        /// Add a task. Returns `true` when a non-empty task was inserted.
         #[qinvokable]
         #[cxx_name = "addTodo"]
-        fn add_todo(self: Pin<&mut TodoModel>, text: QString);
+        fn add_todo(self: Pin<&mut TodoModel>, text: QString) -> bool;
 
+        /// Remove a task by row. Returns `true` when a task was removed.
         #[qinvokable]
         #[cxx_name = "removeTodo"]
-        fn remove_todo(self: Pin<&mut TodoModel>, row: i32);
+        fn remove_todo(self: Pin<&mut TodoModel>, row: i32) -> bool;
 
+        /// Set completion state. Returns `true` when the state changed.
         #[qinvokable]
         #[cxx_name = "setDone"]
-        fn set_done(self: Pin<&mut TodoModel>, row: i32, done: bool);
+        fn set_done(self: Pin<&mut TodoModel>, row: i32, done: bool) -> bool;
     }
 
     unsafe extern "RustQt" {
@@ -139,9 +152,17 @@ impl Default for TodoModelRust {
 
 impl qobject::TodoModel {
     pub fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
-        let Some(todo) = self.todos.todos().get(index.row() as usize) else {
+        // List models have no children; a valid parent means "child of an item".
+        if index.parent().is_valid() {
+            return QVariant::default();
+        }
+        let Some(row) = usize::try_from(index.row()).ok() else {
             return QVariant::default();
         };
+        let Some(todo) = self.todos.todos().get(row) else {
+            return QVariant::default();
+        };
+
         let role = qobject::TodoRole {
             repr: role.wrapping_sub(ROLE_OFFSET),
         };
@@ -165,82 +186,105 @@ impl qobject::TodoModel {
         roles
     }
 
-    pub fn row_count(&self, _parent: &QModelIndex) -> i32 {
+    pub fn row_count(&self, parent: &QModelIndex) -> i32 {
+        // Required by the Qt model contract: top-level rows only for a list.
+        if parent.is_valid() {
+            return 0;
+        }
         i32::try_from(self.todos.len()).unwrap_or(i32::MAX)
     }
 
-    pub fn add_todo(mut self: Pin<&mut Self>, text: QString) {
-        let text = text.to_string();
-        let trimmed = text.trim();
+    pub fn add_todo(mut self: Pin<&mut Self>, text: QString) -> bool {
+        // Normalize at the Qt boundary; domain remains the source of truth.
+        let trimmed = text.to_string().trim().to_owned();
         if trimmed.is_empty() {
-            return;
+            return false;
         }
         let Ok(row) = i32::try_from(self.as_ref().rust().todos.len()) else {
-            return;
+            return false;
         };
+
         unsafe {
             self.as_mut()
                 .begin_insert_rows(&QModelIndex::default(), row, row);
         }
-        let added = self.as_mut().rust_mut().todos.add(trimmed);
+        let added = self.as_mut().rust_mut().todos.add(&trimmed);
+        if !added {
+            // Keep the model/view contract balanced even if domain rejects.
+            unsafe {
+                self.as_mut().end_insert_rows();
+            }
+            return false;
+        }
         unsafe {
             self.as_mut().end_insert_rows();
         }
-        if !added {
-            return;
-        }
-        self.as_mut().set_count(row.saturating_add(1));
+
+        self.as_mut().sync_count();
         self.persist();
+        true
     }
 
-    pub fn remove_todo(mut self: Pin<&mut Self>, row: i32) {
-        if row < 0 {
-            return;
-        }
-        let row = row as usize;
-        let count = self.as_ref().rust().todos.len();
-        if row >= count {
-            return;
-        }
-        let Ok(row_i32) = i32::try_from(row) else {
-            return;
+    pub fn remove_todo(mut self: Pin<&mut Self>, row: i32) -> bool {
+        let Ok(row_usize) = usize::try_from(row) else {
+            return false;
         };
+        if row_usize >= self.as_ref().rust().todos.len() {
+            return false;
+        }
+
         unsafe {
             self.as_mut()
-                .begin_remove_rows(&QModelIndex::default(), row_i32, row_i32);
+                .begin_remove_rows(&QModelIndex::default(), row, row);
         }
-        let removed = self.as_mut().rust_mut().todos.remove(row);
+        let removed = self.as_mut().rust_mut().todos.remove(row_usize);
+        if !removed {
+            unsafe {
+                self.as_mut().end_remove_rows();
+            }
+            return false;
+        }
         unsafe {
             self.as_mut().end_remove_rows();
         }
-        if !removed {
-            return;
-        }
-        let new_count = self.as_ref().rust().todos.len();
-        self.as_mut()
-            .set_count(i32::try_from(new_count).unwrap_or(i32::MAX));
+
+        self.as_mut().sync_count();
         self.persist();
+        true
     }
 
-    pub fn set_done(mut self: Pin<&mut Self>, row: i32, done: bool) {
-        if row < 0 {
-            return;
-        }
-        let changed = self.as_mut().rust_mut().todos.set_done(row as usize, done);
+    pub fn set_done(mut self: Pin<&mut Self>, row: i32, done: bool) -> bool {
+        let Ok(row_usize) = usize::try_from(row) else {
+            return false;
+        };
+        let changed = self.as_mut().rust_mut().todos.set_done(row_usize, done);
         if !changed {
-            return;
+            return false;
         }
-        let model_index = self.index(row, 0, &QModelIndex::default());
+
+        let model_index = self.as_ref().index(row, 0, &QModelIndex::default());
         let mut roles = QVector::<i32>::default();
         roles.append(qobject::TodoRole::Done.repr + ROLE_OFFSET);
         self.as_mut()
             .data_changed(&model_index, &model_index, &roles);
         self.persist();
+        true
+    }
+
+    fn sync_count(mut self: Pin<&mut Self>) {
+        let count = i32::try_from(self.as_ref().rust().todos.len()).unwrap_or(i32::MAX);
+        if self.as_ref().rust().count == count {
+            return;
+        }
+        self.as_mut().rust_mut().count = count;
+        self.as_mut().count_changed();
     }
 
     fn persist(self: Pin<&mut Self>) {
         let todos = self.as_ref().rust().todos.todos().to_vec();
-        let store = self.as_ref().rust().store.clone();
-        store.update(|settings| settings.todos = todos);
+        self.as_ref()
+            .rust()
+            .store
+            .update(|settings| settings.todos = todos);
     }
 }

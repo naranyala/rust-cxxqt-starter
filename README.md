@@ -1,377 +1,248 @@
 # Rust cxx-qt Starter
 
-A runnable starter codebase for discovering the Rust [cxx-qt](https://github.com/KDAB/cxx-qt)
-0.10 API surface. Use it as a sandbox: read the bridges, change a property or
-signal, add a new `QObject`, and watch QML react.
+A runnable, Cargo-only starter for building Qt 6 / QML applications with
+[cxx-qt](https://github.com/KDAB/cxx-qt) 0.10 and Rust.
 
-Rust owns application state, persistence, and Qt models; QML owns layout,
-styling, navigation, dialogs, and keyboard handling. The build is Cargo-only
-through `cxx-qt-build` — no CMake, no hand-written C++ Widgets layer, no manual
-C FFI. The domain logic in `src/app/` and `src/utilities.rs` is Qt-free and can
-be tested without a Qt installation.
+Rust owns application state, validation, persistence, and `QObject` models.
+QML owns layout, styling, navigation, dialogs, and keyboard handling. There is
+no CMake, no hand-written C++ Widgets layer, and no manual C FFI: `cxx-qt-build`
+compiles the Rust bridges and registers the QML files into one static QML
+module.
 
-The demo window opens a launcher, counter, todo list, and monthly calendar. Two
-standalone examples show a single-model view and reusable QML components.
+The demo window opens a launcher, counter, todo list, and monthly calendar.
+Two standalone examples demonstrate a single-model view and reusable QML
+components.
 
-> **Naming note:** the folder was renamed to `rust-cxxqt-starter`, but the
-> in-code identifiers are still `monograph_rust_qt` (crate and binary),
-> `com.monograph.workspace` (QML module), and
-> `config_path("com", "Monograph", "Monograph Rust Qt", "settings.json")`.
-> Every command, QML import, and resource URL below matches the current code.
-> Renaming those identifiers yourself is a good first exercise; see
-> [Renaming the module](#renaming-the-module).
+## Project identifiers
 
-## Quick start (Windows)
+| Thing | Value |
+| --- | --- |
+| Crate / binary | `rust_cxxqt_starter` |
+| QML module | `com.rustcxxqt.starter` version `1.0` |
+| Main QML URL | `qrc:/qt/qml/com/rustcxxqt/starter/qml/Main.qml` |
+| Settings file | `config_path("com", "RustCxxQtStarter", "Rust cxx-qt Starter", "settings.json")` |
 
-Install the prerequisites below, then run the installer from the project root:
+The cxx-qt initializer macro `init_qt!()` in [`src/lib.rs`](src/lib.rs) pins the
+generated crate and QML-module initializer symbols so static Qt/QML resources
+survive linking in both the main binary and test harnesses.
+
+## Architecture
+
+```text
+QML views (qml/)
+  properties, signals, invokables
+        │
+        ▼
+cxx-qt bridges (src/bridge/)   #[cxx_qt::bridge] QObject / QAbstractListModel
+  QString/QVariant conversion, signal emission, model notifications
+        │
+        ▼
+Qt-free domain (src/app/, src/utilities.rs)
+  state transitions, validation, undo/redo, fuzzy search, atomic JSON
+        │
+        ▼
+settings.json  (merged per-field by SettingsStore)
+```
+
+Every mutation follows the same path:
+
+1. QML calls an invokable or writes a writable property.
+2. The bridge converts/validates at the Qt boundary and calls the domain layer.
+3. The domain returns whether the state actually changed.
+4. The bridge updates Qt-facing state, emits only the signals that changed, and
+   persists only the affected field through `SettingsStore`.
+
+The domain layer in `src/app/` and `src/utilities.rs` has no Qt dependency and
+passes `cargo test --no-default-features`.
+
+## Quick start
+
+### Windows (MSVC)
+
+Install the prerequisites below, then from the project root:
 
 ```powershell
 .\requirements-install.bat
 .\run.bat
 ```
 
-The same workflow works from Git Bash on Windows:
+`requirements-install.bat` downloads a project-local Qt 6.8.3 MSVC x64 kit into
+`target/qt/` (`qtbase`, `icu`, `qtdeclarative`), bootstraps a local Python +
+`aqtinstall` under `target/qt-tools/` if needed, and runs `cargo fetch --locked`.
+
+`run.bat` delegates to [`scripts/run-windows.ps1`](scripts/run-windows.ps1),
+which loads the MSVC environment, discovers `qmake`, exports Qt plugin/QML
+paths, adds Qt's `bin` directory (and `System32\downlevel` when needed) to
+`PATH`, and runs `cargo run --locked --bin rust_cxxqt_starter`.
+
+The same workflow also works from Git Bash via `bash requirements-install.sh`
+and `bash run.sh`.
+
+Prerequisites:
+
+* Windows x64 and the `x86_64-pc-windows-msvc` Rust toolchain.
+* Visual Studio 2022 or Build Tools for Visual Studio 2022 with Desktop
+  development with C++ and the Windows SDK.
+* Internet access for the Qt installer and initial Cargo download.
+* Python 3 with `pip` is optional; the installer bootstraps it when absent.
+
+### Linux / macOS
+
+Install Qt 6.8.x development packages with Core, Gui, Qml, Quick, Quick Controls
+2, and Quick Layouts, then run:
 
 ```bash
-bash requirements-install.sh
 bash run.sh
 ```
 
-`requirements-install.bat` downloads a project-local Qt 6.8.3 MSVC x64 kit
-into `target/qt/` with the `qtbase` and `qtdeclarative` archives, then runs
-`cargo fetch --locked`. If Python/`aqtinstall` is not available on the machine,
-it bootstraps a project-local embeddable Python under `target/qt-tools/`
-automatically (using Windows' built-in `curl.exe` and `tar.exe`).
+[`scripts/run-unix.sh`](scripts/run-unix.sh) discovers `qmake`, exports Qt
+plugin/QML/library paths, and runs Cargo. On Linux you can also let
+[`requirements-install.sh`](requirements-install.sh) install a project-local
+Qt 6.8.3 GCC kit into `target/qt/6.8.3/gcc_64`.
 
-`run.bat` delegates to `scripts/run-windows.ps1`, which loads the MSVC
-environment, auto-detects `qmake`, exports Qt plugin/QML paths, adds Qt's `bin`
-(and, when needed, `System32\downlevel`) to `PATH`, and runs
-`cargo run --locked --bin monograph_rust_qt`. The `.sh` files delegate to the
-matching `scripts/run-unix.sh` or `scripts/run-windows.ps1`.
+### Direct Cargo
 
-### Prerequisites
-
-* Windows x64 and the `x86_64-pc-windows-msvc` Rust toolchain with Cargo.
-* Visual Studio 2022 or Build Tools for Visual Studio 2022 with Desktop
-  development with C++ and the Windows SDK.
-* Internet access for the installer and the initial Cargo download.
-* Python 3 with `pip`/`venv` is optional: `requirements-install.bat`
-  bootstraps Python and `aqtinstall` into `target/qt-tools/` when absent.
-
-Qt 6.8.x must provide Core, Gui, Qml, Quick, Quick Controls 2, and Quick
-Layouts. The local kit includes these through `qtdeclarative`. Qt and the Rust
-toolchain must match architecture and compiler. CMake is **not** required:
-`cxx-qt-build` compiles the `#[cxx_qt::bridge]` files and the static QML module,
-with `link_qt_object_files` enabled for static Qt 6 linking.
-
-On Linux or macOS, install a Qt 6.8.x development kit with the same modules and
-point `QMAKE` at its `qmake` binary (or place a kit under `./.qt`).
-
-## Manual build
-
-`build.rs` auto-discovers `qmake` in this order: explicit `QMAKE` (or
-`.cargo/config.toml`), project-local kits under `./.qt` and `./target/qt`,
-then `qmake6`/`qmake` on `PATH`. It passes the discovered path to
-`cxx-qt-build` and prepends the Qt `bin` directory to `PATH` for the build.
-
-For a normal build and launch, use the helper scripts:
-
-```powershell
-.\run.bat                       # build & run, auto-detecting Qt + MSVC
-.\run.bat build --release       # other cargo subcommands
-powershell -ExecutionPolicy Bypass -File scripts/doctor-windows.ps1
-```
-
-```bash
-bash run.sh                     # Unix or Git Bash
-bash run.sh build --release
-bash scripts/doctor-unix.sh
-```
-
-For an existing Qt kit, set `QMAKE` or `QT_KIT`, or pass `-QmakePath` to the
-Windows script:
-
-```powershell
-$env:QT_KIT = 'C:\Qt\6.8.3\msvc2022_64'
-.\run.bat
-# or
-powershell -ExecutionPolicy Bypass -File scripts/run-windows.ps1 -QmakePath 'C:\Qt\6.8.3\msvc2022_64\bin\qmake.exe'
-```
-
-To make plain `cargo build` / `cargo test` use a specific kit without setting
-environment variables, create a gitignored `.cargo/config.toml` (see
-[Helper scripts](#helper-scripts)), or on Unix run
-`bash scripts/configure-local-qt.sh`.
-
-From an x64 Visual Studio Developer PowerShell you can also invoke Cargo
-directly, provided Qt's `bin` directory is on `PATH` for the Qt DLLs:
+If a Qt kit is already installed, point `QMAKE` at its `qmake` and ensure the
+Qt `bin` directory is on `PATH` for the Qt DLLs:
 
 ```powershell
 $env:QMAKE = "$PWD\target\qt\6.8.3\msvc2022_64\bin\qmake.exe"
 $env:PATH = "$PWD\target\qt\6.8.3\msvc2022_64\bin;$env:PATH"
 $env:QT_VERSION_MAJOR = "6"
-cargo run --locked --bin monograph_rust_qt
+cargo run --locked --bin rust_cxxqt_starter
 ```
-
-On other platforms:
 
 ```bash
 export QMAKE=/path/to/Qt/6.8.3/gcc_64/bin/qmake
 export QT_VERSION_MAJOR=6
 export PATH="$(dirname "$QMAKE"):$PATH"
-cargo run --locked --bin monograph_rust_qt
+cargo run --locked --bin rust_cxxqt_starter
 ```
 
-The QML files are compiled into the `com.monograph.workspace` module and loaded
-from the resource URL
-`qrc:/qt/qml/com/monograph/workspace/qml/Main.qml`; they do not need to be
-deployed beside the executable.
+`build.rs` discovers `qmake` in this order: `QMAKE` (or gitignored
+`.cargo/config.toml`), `QT_KIT`, project-local kits under `./.qt` and
+`./target/qt`, then `qmake6`/`qmake` on `PATH`. Run
+`bash scripts/configure-local-qt.sh` to generate a gitignored
+`.cargo/config.toml` for a local kit, or inspect candidates with
+`bash scripts/doctor-unix.sh` / `scripts/doctor-windows.ps1`.
 
-## cxx-qt API discovery map
+## Project layout
 
-Every bridge lives in `src/bridge/` and is registered with `CxxQtBuilder::files`
-in `build.rs`. Start with `src/bridge/counter.rs` for the smallest complete
-example, then `src/bridge/todo.rs` for the C++ base-class and model APIs.
+| Path | Purpose |
+| --- | --- |
+| [`src/app/`](src/app/) | Qt-free domain logic: counter history, todo state, calendar validation, launcher search, settings schema |
+| [`src/bridge/`](src/bridge/) | cxx-qt `QObject` bridges plus the shared `SettingsStore` helper |
+| [`src/utilities.rs`](src/utilities.rs) | `config_path`, atomic `JsonStore<T>`, `fuzzy_rank`, bounded `History<T>` |
+| [`qml/`](qml/) | Qt Quick views, reusable components, and example views |
+| [`src/lib.rs`](src/lib.rs) | Feature gates and `init_qt!()` |
+| [`src/main.rs`](src/main.rs) | `QGuiApplication` / `QQmlApplicationEngine` bootstrap |
+| [`examples/`](examples/) | Standalone Qt bootstrap binaries for the QML examples |
+| [`build.rs`](build.rs) | `qmake` discovery, cxx-qt build, static QML module registration |
+| [`scripts/`](scripts/) | Windows/Unix runners, diagnostics, local Qt configuration |
+| [`TODOS.md`](TODOS.md) | Migration checklist and verification notes |
 
-| cxx-qt feature | Where to look | What it demonstrates |
-| --- | --- | --- |
-| `#[cxx_qt::bridge]`, `extern "RustQt"`, `#[qobject]`, `#[qml_element]` | [`src/bridge/counter.rs`](src/bridge/counter.rs) | Define a Rust-backed `QObject` and export it as a QML type |
-| `type Model = super::ModelRust` | all `src/bridge/*.rs` | Split the generated Qt object from the plain Rust state struct |
-| `#[qproperty]` with generated accessors | `counter.rs` (`count`), `todo.rs` (`count`), `launcher.rs` (`results`) | Getter, setter, and change signal generated by the macro |
-| `#[qproperty(..., READ, WRITE = ..., NOTIFY = ...)]` | `launcher.rs`, `calendar.rs`, `counter.rs` | Override accessor names, use a custom setter, and bind an explicit notify signal; `cxx_name` exposes camelCase properties to QML |
-| `#[qsignal]` + `#[cxx_name]` | `counter.rs`, `calendar.rs`, `launcher.rs` | Fire explicit Qt signals from Rust (`canUndoChanged`, `selectedDateChanged`, `queryChanged`) |
-| `#[qinvokable]` | `counter.rs`, `calendar.rs`, `todo.rs` | Call Rust methods from QML with `Pin<&mut Self>` or `&self`, `QString` parameters, and return values (`bool`) |
-| `#[cxx_name]` on methods and signals | `counter.rs`, `calendar.rs`, `todo.rs` | Map snake_case Rust names to camelCase Qt/QML names (`addTodo`, `setSelectedDate`, `dataChanged`) |
-| `unsafe extern "C++"` + `include!("cxx-qt-lib/...")` | `calendar.rs`, `launcher.rs`, `todo.rs` | Use `QString`, `QVariant`, `QByteArray`, `QList<QVariant>`, `QHash<QHashPair_i32_QByteArray>`, `QVector<i32>`, `QModelIndex` |
-| `unsafe extern "C++Qt"` + `#[base = QAbstractListModel]` | [`src/bridge/todo.rs`](src/bridge/todo.rs) | Subclass a C++ Qt class from Rust |
-| `#[cxx_override]` | `todo.rs` (`data`, `role_names`, `rowCount`) | Override virtual C++ methods with Rust implementations |
-| `#[inherit]` | `todo.rs` (`beginInsertRows`, `endInsertRows`, `beginRemoveRows`, `endRemoveRows`, `dataChanged`, `index`) | Call inherited C++ methods, including `unsafe` model-change notifications |
-| `#[qenum(TodoModel)]` | `todo.rs` | Declare Qt enum values for model roles (`Text`, `Done`) |
-| `CxxQtType` (`rust()`, `rust_mut()`) | `counter.rs`, `calendar.rs`, `todo.rs` | Access the Rust state struct and generated property setters (`set_count`, `set_results`) from `impl qobject::Model` |
-| `QGuiApplication`, `QQmlApplicationEngine`, `QUrl`, `QString` | [`src/main.rs`](src/main.rs), [`examples/`](examples/) | cxx-qt-lib application bootstrap and QML loading |
-| `init_qt!()` | [`src/lib.rs`](src/lib.rs), `src/main.rs`, `examples/*.rs` | `#[used]` statics that keep the cxx-qt, cxx-qt-lib, crate, and QML module initializers linked into binaries and test harnesses |
-| `CxxQtBuilder::new_qml_module`, `QmlModule` | [`build.rs`](build.rs) | `.qml_files(...)`, `.depend(...)` for QML imports, `.qt_module(...)` for Qt link libraries, `.files([...])` for bridge sources, plus automatic `qmake` discovery |
+`Cargo.toml` enables the `qt` feature by default (`cxx`, `cxx-qt`,
+`cxx-qt-lib` with `qt_gui`/`qt_qml`, and `cxx-qt-build` with
+`link_qt_object_files`). Disable default features to build and test only the
+Qt-free domain layer:
 
-### Example: properties, signals, and invokables
+```bash
+cargo test --no-default-features
+```
 
-`CounterModel` in `src/bridge/counter.rs` declares properties, custom change
-signals, and invokables in one `extern "RustQt"` block:
+## Bridge design contract
+
+The contract for every module in `src/bridge/` is documented in
+[`src/bridge/mod.rs`](src/bridge/mod.rs):
+
+* Rust domain state in `src/app/` is the source of truth; bridges only adapt.
+* Convert and validate at the Qt boundary (`QString`, model indices).
+* Never panic across the FFI boundary; invalid input is a no-op or returns
+  `false`.
+* Emit Qt signals and model notifications only for real state changes.
+* Keep `begin/endInsertRows`, `begin/endRemoveRows`, and `dataChanged` balanced.
+* Persist through `SettingsStore`, which reloads and merges only the owning
+  field so models need no shared global state.
+
+### The four bridges
+
+| Model | Qt shape | Domain | Highlights |
+| --- | --- | --- | --- |
+| `CounterModel` (`src/bridge/counter.rs`) | `QObject`, `#[qml_element]` | `app::counter::Counter` | Read-only `count`, `canUndo`, `canRedo` with explicit `countChanged`, `canUndoChanged`, `canRedoChanged`; invokables `increment`, `decrement`, `reset`, `undo`, `redo` |
+| `TodoModel` (`src/bridge/todo.rs`) | `QAbstractListModel`, `#[qml_element]` | `app::todo::TodoList` | `text`/`done` roles, `count` + `countChanged`; `addTodo`/`removeTodo`/`setDone` return `bool`; proper `begin/end` rows and `dataChanged`; parent/row contract enforced |
+| `CalendarModel` (`src/bridge/calendar.rs`) | `QObject`, `#[qml_element]` | `app::calendar::Calendar` | `selectedDate` + `selectedDateChanged`; `setSelectedDate` trims at the boundary, validates ISO `YYYY-MM-DD`, rejects invalid/no-op dates |
+| `LauncherModel` (`src/bridge/launcher.rs`) | `QObject`, `#[qml_element]` | `app::launcher::search` | Writable `query` (`setQuery`), read-only `results` (`QList<QVariant>` of `{id, title, description}`); dedupes identical queries and emits `queryChanged` + `resultsChanged` together |
+
+### cxx-qt patterns used
+
+* `#[cxx_qt::bridge]`, `extern "RustQt"`, `#[qobject]`, `#[qml_element]`, and a
+  `type Model = super::ModelRust` alias to split generated Qt objects from
+  plain Rust state.
+* Controlled `#[qproperty(..., READ, NOTIFY = ...)]` with explicit
+  `#[qsignal]` + `#[cxx_name]` for camelCase QML properties (`countChanged`,
+  `canUndoChanged`, `resultsChanged`, `selectedDateChanged`).
+* `#[qproperty(..., READ, WRITE = ..., NOTIFY = ...)]` for a custom setter
+  (`setQuery` on `LauncherModel`).
+* `#[qinvokable]` with `Pin<&mut Self>` / `&self`, `QString` parameters, and
+  `bool` results where QML benefits from knowing whether a change occurred.
+* `unsafe extern "C++"` + `include!("cxx-qt-lib/...")` for `QString`,
+  `QVariant`, `QByteArray`, `QList`, `QHash`, `QVector`, and `QModelIndex`.
+* `unsafe extern "C++Qt"` + `#[base = QAbstractListModel]`, `#[cxx_override]`
+  for `data`/`roleNames`/`rowCount`, `#[qenum]` for model roles, and `#[inherit]`
+  for inherited C++ signals/methods.
+* `CxxQtType` (`rust()`, `rust_mut()`) to access the Rust state struct from
+  `impl qobject::Model`.
+
+Example: controlled property and signal in `CounterModel`:
 
 ```rust
-#[cxx_qt::bridge]
-pub mod qobject {
-    extern "RustQt" {
-        #[qobject]
-        #[qml_element]
-        #[qproperty(i64, count)]
-        #[qproperty(bool, can_undo, cxx_name = "canUndo", READ, NOTIFY = can_undo_changed)]
-        #[qproperty(bool, can_redo, cxx_name = "canRedo", READ, NOTIFY = can_redo_changed)]
-        type CounterModel = super::CounterModelRust;
+#[qproperty(i64, count, READ, NOTIFY = count_changed)]
+#[qproperty(bool, can_undo, cxx_name = "canUndo", READ, NOTIFY = can_undo_changed)]
+type CounterModel = super::CounterModelRust;
 
-        #[qsignal]
-        #[cxx_name = "canUndoChanged"]
-        fn can_undo_changed(self: Pin<&mut CounterModel>);
-
-        #[qinvokable]
-        fn increment(self: Pin<&mut CounterModel>);
-    }
-}
+#[qsignal]
+#[cxx_name = "countChanged"]
+fn count_changed(self: Pin<&mut CounterModel>);
 ```
 
-The generated `set_count` emits the standard `countChanged` signal; the derived
-`canUndo`/`canRedo` properties have no stored fields, so the invokables emit
-their custom signals only when the derived value actually changes:
+The bridge updates stored Rust fields and emits only signals whose values
+changed; QML binds to `counterModel.count` / `counterModel.canUndo` and calls
+`counterModel.increment()` / `counterModel.undo()` directly.
 
-```rust
-self.as_mut().set_count(display_value(value));
-self.as_mut().rust_mut().can_undo = can_undo;
-if previous_can_undo != can_undo {
-    self.as_mut().can_undo_changed();
-}
-```
+## Demo workspace
 
-QML binds to the properties and calls the invokables directly:
-
-```qml
-import com.monograph.workspace 1.0
-
-CounterModel { id: counterModel }
-
-Label { text: counterModel.count }
-Button {
-    text: qsTr("Increment")
-    onClicked: counterModel.increment()
-}
-Button {
-    text: qsTr("Undo")
-    enabled: counterModel.canUndo
-    onClicked: counterModel.undo()
-}
-```
-
-### Example: a custom `QAbstractListModel`
-
-`TodoModel` in `src/bridge/todo.rs` subclasses `QAbstractListModel`, overrides
-`rowCount`, `data`, and `roleNames`, and uses `#[inherit]` for
-`beginInsertRows`/`endInsertRows`/`beginRemoveRows`/`endRemoveRows` and
-`dataChanged`. Roles come from `#[qenum(TodoModel)]` plus a `ROLE_OFFSET` of
-256 to avoid Qt's built-in roles. `qml/pages/Todo.qml` consumes `text` and
-`done` as named delegate roles.
-
-### Example: QML-owned state and `QVariant` lists
-
-`LauncherModel` in `src/bridge/launcher.rs` shows a writable `QString` property
-with `WRITE = set_query` and a read-only `QList<QVariant>` `results` property of
-`{ id, title, description }` maps for a `ListView`. `qml/pages/Launcher.qml`
-uses `Connections { onResultsChanged }` to reset the selection without any
-global handle table in Rust.
-
-### Ideas to try next
-
-The starter intentionally covers the common bridge patterns above. Good next
-experiments in cxx-qt 0.10:
-
-* Signals with parameters, and `#[qml_singleton]` for a shared Rust service.
-* `#[cxx_qt::threading]` / background tasks updating Qt properties safely.
-* A tree model on `QAbstractItemModel` with `#[cxx_override]` methods.
-* `QQmlApplicationEngine` root context properties or C++-owned `QObject`
-  types exposed via `extern "C++Qt"`.
-* Qt-free unit tests for a new `src/app/` module, then a thin bridge on top.
-
-## The demo workspace
-
-Type in the launcher search field to rank projects by fuzzy matching. Select a
-result and choose **Open selected project**, or press Enter in the search
-field. Use **Back to launcher** or Escape to return.
+Type in the launcher search field to fuzzy-rank projects by title and
+description. Open the selected project with the button or Enter, and return to
+the launcher with **Back to launcher** or Escape.
 
 | Project | Controls |
 | --- | --- |
-| Counter | Increment, decrement, reset, undo, and redo |
-| Todo | Add tasks, check them off, and delete the selected task |
-| Monthly Calendar | Browse months and select a date |
+| Counter | Increment, decrement, reset, undo, redo; button states follow `canUndo`/`canRedo` |
+| Todo | Add tasks, check them off, delete the selected task; draft clears only on successful add |
+| Monthly Calendar | Browse months and select a date; invalid dates are ignored |
 
-Counter values, todo items, and the selected date are stored in
-`settings.json` under the platform configuration directory derived from
-`config_path("com", "Monograph", "Monograph Rust Qt", "settings.json")`. Undo
-and redo history lasts for the current session only.
+Counter values, todo items, and the selected date are saved to `settings.json`
+in the platform configuration directory derived from `settings_path()`. Undo
+and redo history is session-only. If settings are missing, defaults are used;
+if unreadable or invalid JSON, defaults are used with a warning and the existing
+file is left untouched.
 
-Each model owns a `SettingsStore` (`src/bridge/store.rs`) and reloads the file
-before saving only its own fields, so models need no shared global state. If
-the file is missing, defaults are used and a new file is created on the first
-change. If the file is unreadable or contains invalid JSON, the app starts with
-defaults, logs a warning, and leaves the existing file untouched.
+The project was renamed; the settings path changed with it and old settings
+files are not auto-migrated.
 
-## Run the examples
+## Examples
 
 ```powershell
 cargo run --example counter
 cargo run --example components
 ```
 
-Both examples load a QML file from the same compiled `com.monograph.workspace`
-module: `qml/examples/CounterExample.qml` renders `CounterModel`, and
-`qml/examples/ComponentsExample.qml` shows an accordion with exclusive and
-non-exclusive modes, a modal note dialog, and a three-step contact wizard that
-validates the name and basic email format before advancing.
+Both examples load QML from the same compiled `com.rustcxxqt.starter` module:
 
-## Project layout
-
-| Path | Purpose |
-| --- | --- |
-| [`src/app/`](src/app/) | Qt-free domain logic: counter history, todo state, calendar validation, launcher search, and settings schema |
-| [`src/bridge/`](src/bridge/) | cxx-qt `QObject` bridges and the shared `SettingsStore` helper |
-| [`src/utilities.rs`](src/utilities.rs) | `config_path`, atomic `JsonStore<T>`, `fuzzy_rank`, and bounded `History<T>` |
-| [`qml/`](qml/) | Qt Quick views, reusable components, and example views |
-| [`src/lib.rs`](src/lib.rs) | Qt feature gates and the `init_qt!` initializer macro |
-| [`src/main.rs`](src/main.rs) | Thin `QGuiApplication` and `QQmlApplicationEngine` entry point |
-| [`build.rs`](build.rs) | Automatic `qmake` discovery, cxx-qt build, and static QML module registration |
-| [`scripts/`](scripts/) | Windows/Unix runners, environment diagnostics, and local Qt kit configuration |
-| [`.cargo/config.toml`](.cargo/config.toml) | Optional machine-local Qt kit selection (gitignored) |
-| [`examples/`](examples/) | Standalone Qt bootstrap binaries for the QML examples |
-| [`TODOS.md`](TODOS.md) | Migration checklist and verification notes |
-
-The default `qt` feature enables `cxx`, `cxx-qt`, `cxx-qt-lib`, and the optional
-`cxx-qt-build` build dependency (with `link_qt_object_files`). Disable default
-features to build and test the domain layer without Qt:
-
-```bash
-cargo test --no-default-features --lib
-```
-
-`build.rs` creates one static QML module named `com.monograph.workspace`
-version 1.0, lists every QML file and every `#[cxx_qt::bridge]` source, declares
-dependencies on Qt Quick, Qt Quick Controls, and Qt Quick Layouts, and returns
-early when the `qt` feature is absent.
-
-### Adding a new bridge experiment
-
-1. Put pure Rust state and rules in `src/app/` so they stay testable with
-   `--no-default-features`.
-2. Add `src/bridge/<name>.rs` with a `#[cxx_qt::bridge]` module, a
-   `#[qobject]`/`#[qml_element]` type alias to `<Name>Rust`, and `impl
-   qobject::<Name>` for properties and invokables.
-3. Export the generated type from `src/bridge/mod.rs` and add the file to
-   `.files([...])` in `build.rs` — cxx-qt-build must see every bridge source.
-4. Add a `.qml` view in `qml/` and list it in `.qml_files([...])` in `build.rs`.
-5. Instantiate the QML type in `qml/Main.qml` or one of the example views.
-6. Run `cargo fmt --all -- --check`, `cargo test --all-targets`, and
-   `cargo clippy --all-targets -- -D warnings` through `.\run.bat` (or
-   `scripts/run-windows.ps1 -CargoArgs "..."`) so Qt DLLs are on `PATH`.
-
-### Renaming the module
-
-If you rename the crate or QML module from `monograph_rust_qt` /
-`com.monograph.workspace`, update these places together:
-
-* `Cargo.toml`: `[package] name`, `[[bin]] name`, and `[[example]]` entries.
-* `src/lib.rs`: the `cxx_qt_init_crate_*` and
-  `cxx_qt_init_qml_module_*` symbol names inside `init_qt!()`.
-* `build.rs`: `QmlModule::new(...)`.
-* `qml/`: every `import com.monograph.workspace 1.0`.
-* `src/main.rs` and `examples/*.rs`: the `qrc:/qt/qml/...` URLs.
-* `scripts/run-windows.ps1` and `scripts/run-unix.sh`: the default `-CargoArgs`
-  / `set --` command containing `--bin monograph_rust_qt`.
-* `src/app/settings.rs`: `settings_path()` if you want a new config location
-  (this preserves compatibility with existing `settings.json`).
-
-### Qt-free utilities
-
-```rust
-use monograph_rust_qt::utilities::{History, fuzzy_rank};
-
-let projects = ["Counter", "Todo", "Monthly Calendar"];
-let matches = fuzzy_rank("cal", &projects, |name| *name);
-assert_eq!(projects[matches[0]], "Monthly Calendar");
-
-let mut history = History::new(0, 50);
-history.record(1);
-assert!(history.undo());
-assert_eq!(*history.current(), 0);
-assert!(history.redo());
-```
-
-## Helper scripts
-
-| Script | Responsibility |
-| --- | --- |
-| `run.bat`, `run.sh` | Root launchers: delegate to the Windows or Unix helper scripts, forwarding Cargo arguments |
-| `scripts/run-windows.ps1` | Checks Rust/MSVC host, loads `vcvars64.bat`, discovers `qmake` (hint → `PATH` → `./.qt` → `target/qt` → `C:\Qt` → `C:\Program Files\Qt`), exports Qt plugin/QML paths and `PATH` (including the UCRT `downlevel` fix), then runs cargo. Flags: `-QmakePath`, `-CargoArgs`, `-SkipMsvcEnv` |
-| `scripts/run-windows.cmd` | Thin `cmd.exe` wrapper forwarding all arguments to `run-windows.ps1` |
-| `scripts/doctor-windows.ps1` | Reports Rust host, `qmake` sources, local/system Qt kits, MSVC `vcvars64.bat`, UCRT DLL locations, and `.cargo/config.toml` |
-| `scripts/run-unix.sh` | Discovers `qmake`, exports Qt plugin/QML/library paths, and runs cargo |
-| `scripts/doctor-unix.sh` | Unix/macOS environment diagnostics |
-| `scripts/configure-local-qt.sh` | Writes a gitignored `.cargo/config.toml` for a local Qt kit under `./.qt` or `./target/qt` |
-
-### Environment variables
-
-| Variable | Purpose |
-| --- | --- |
-| `QMAKE` | Full path to `qmake` (highest priority; watched by `build.rs`) |
-| `QT_KIT` | Qt kit directory used by the root launchers when `QMAKE` is unset |
-| `QT_VERSION_MAJOR` | Force Qt major version (e.g. `6`) for cxx-qt / qt-build-utils |
-| `QT_PLUGIN_PATH`, `QML_IMPORT_PATH`, `QML2_IMPORT_PATH` | Qt runtime plugin and QML import directories |
-| `QT_QPA_PLATFORM`, `QT_QUICK_BACKEND` | Qt platform plugin and QML renderer (`offscreen`, `software`, ...) |
-| `PYTHON` | Optional Python executable used by `requirements-install.bat` |
+* `examples/counter.rs` loads `qml/examples/CounterExample.qml` (`CounterModel`).
+* `examples/components.rs` loads `qml/examples/ComponentsExample.qml`
+  (accordion with exclusive/non-exclusive modes, modal confirm dialog, and a
+  three-step contact wizard with name/email validation).
 
 ## Development checks
 
@@ -381,15 +252,19 @@ On Windows, run Qt-enabled checks through the runner so Qt DLLs are on `PATH`:
 powershell -ExecutionPolicy Bypass -File scripts/run-windows.ps1 -CargoArgs "test --all-targets --locked"
 powershell -ExecutionPolicy Bypass -File scripts/run-windows.ps1 -CargoArgs "clippy --all-targets -- -D warnings"
 cargo fmt --all -- --check
-cargo test --no-default-features --lib
+cargo test --no-default-features
 cargo doc --no-deps
 ```
 
-On Unix, use `bash scripts/run-unix.sh test --all-targets` (or export `QMAKE`
-and Qt's `bin` directory on `PATH` first). The `--no-default-features` check is
-Qt-free.
+On Unix, export `QMAKE` and Qt's `bin` on `PATH`, or use the runner:
 
-For headless smoke tests on Linux, use the software renderer:
+```bash
+bash scripts/run-unix.sh test --all-targets
+cargo fmt --all -- --check
+cargo test --no-default-features
+```
+
+For a headless smoke run on Linux:
 
 ```bash
 export QT_QPA_PLATFORM=offscreen
@@ -397,36 +272,71 @@ export QT_QUICK_BACKEND=software
 bash scripts/run-unix.sh
 ```
 
-Set `RUST_LOG=info` to change the log level. The default is `warn`.
+Set `RUST_LOG=info` to change log verbosity (default: `warn`).
+
+### Adding a new bridge experiment
+
+1. Put pure Rust state and rules in `src/app/` so they stay testable with
+   `--no-default-features`.
+2. Add `src/bridge/<name>.rs` with `#[cxx_qt::bridge]`, a
+   `#[qobject]`/`#[qml_element]` type alias, and `impl qobject::<Name>`.
+3. Export the generated type in `src/bridge/mod.rs` and add the file to
+   `.files([...])` in `build.rs`.
+4. Add a `.qml` view in `qml/` and list it in `.qml_files([...])` in `build.rs`.
+5. Instantiate the QML type in `qml/Main.qml` or an example view.
+6. Run `cargo fmt --all -- --check`, `cargo test --all-targets`, and
+   `cargo clippy --all-targets -- -D warnings` with Qt available.
+
+### Renaming the project identifiers
+
+When changing the crate or QML module URI, update these together:
+
+* `Cargo.toml`: `[package] name`, `default-run`, `[[bin]] name`.
+* `src/lib.rs`: `cxx_qt_init_crate_*` and `cxx_qt_init_qml_module_*` symbols in
+  `init_qt!()` (they must match the crate name and QML module URI).
+* `build.rs`: `QmlModule::new(...)`.
+* `qml/`: every `import ... 1.0`.
+* `src/main.rs` and `examples/*.rs`: `use <crate> as _;`, `<crate>::init_qt!();`,
+  and `qrc:/qt/qml/<uri-as-path>/...` URLs.
+* `run.sh`, `scripts/run-unix.sh`, `scripts/run-windows.ps1`: default `--bin`
+  command.
+* `src/app/settings.rs`: `settings_path()` (changing it moves the config file).
+
+## Environment variables
+
+| Variable | Purpose |
+| --- | --- |
+| `QMAKE` | Full path to `qmake` (highest priority; watched by `build.rs`) |
+| `QT_KIT` | Qt kit directory used by the root launchers and `build.rs` |
+| `QT_VERSION_MAJOR` | Force Qt major version (e.g. `6`) for cxx-qt / qt-build-utils |
+| `QT_PLUGIN_PATH`, `QML_IMPORT_PATH`, `QML2_IMPORT_PATH` | Qt runtime plugin/QML import directories |
+| `QT_QPA_PLATFORM`, `QT_QUICK_BACKEND` | Qt platform plugin and QML renderer (`offscreen`, `software`, …) |
+| `PYTHON` | Optional Python executable used by `requirements-install.bat` |
 
 ## Troubleshooting
 
 | Symptom | Fix |
 | --- | --- |
-| `Qt/qmake was not found` | Run `requirements-install.bat`, place a kit under `./.qt` or `target/qt`, add `qmake` to `PATH`, or set `QMAKE`. Run `scripts/doctor-windows.ps1` to inspect candidate paths. |
-| `api-ms-win-crt-*.dll` missing / `0xC0000135` (STATUS_DLL_NOT_FOUND) | On Windows images with UCRT API-set DLLs only in `System32\downlevel`, launch via `.\run.bat` / `scripts/run-windows.ps1` (they add that directory to `PATH` automatically). Otherwise ensure the Qt kit's `bin` directory is on `PATH`. |
-| `link.exe` / `cl.exe` not found | Install VS 2022 Build Tools with *Desktop development with C++* and use `.\run.bat` (loads `vcvars64.bat` via `vswhere.exe`). |
-| Python not found during Qt install | `requirements-install.bat` bootstraps an embeddable Python + `aqtinstall` into `target/qt-tools/` automatically; set `PYTHON` to use a specific interpreter. |
-| `failed to remove file ... monograph_rust_qt.exe (os error 5)` | Close the running app window before rebuilding. |
-| `QML module com.monograph.workspace not found` | List every bridge file in `build.rs` `.files([...])` and every QML file in `.qml_files([...])`; verify `QT_PLUGIN_PATH` / `QML_IMPORT_PATH` match the Qt kit. |
+| `Qt/qmake was not found` | Run `requirements-install.bat` / `requirements-install.sh`, place a kit under `./.qt` or `target/qt`, add `qmake` to `PATH`, or set `QMAKE`. Inspect candidates with `scripts/doctor-windows.ps1` or `bash scripts/doctor-unix.sh`. |
+| `api-ms-win-crt-*.dll` missing / `0xC0000135` | Launch via `.\run.bat` / `scripts/run-windows.ps1` (adds `System32\downlevel` to `PATH`) or ensure the Qt kit's `bin` directory is on `PATH`. |
+| `link.exe` / `cl.exe` not found | Install VS 2022 Build Tools with *Desktop development with C++* and use `.\run.bat` to load `vcvars64.bat`. |
+| Python not found during Qt install | `requirements-install.bat` bootstraps Python + `aqtinstall` under `target/qt-tools/`; set `PYTHON` for a specific interpreter. |
+| `failed to remove file ... rust_cxxqt_starter.exe (os error 5)` | Close the running app window before rebuilding. |
+| `QML module com.rustcxxqt.starter not found` | Verify every bridge file is in `build.rs` `.files([...])` and every QML file in `.qml_files([...])`; check `QT_PLUGIN_PATH` / `QML_IMPORT_PATH`. |
 
 ## Release distribution
 
-Build the release executable and deploy the matching Qt runtime with the
-kit's `windeployqt`. Point `--qmldir` at the QML source directory so the
-Qt Quick Controls and Layouts QML modules required at runtime are detected.
-The app's own QML module is compiled into the executable as a static plugin
-and resources.
+Build the release executable and deploy the matching Qt runtime with the kit's
+`windeployqt`. Point `--qmldir` at `qml/` so Qt Quick Controls and Layouts QML
+modules are detected. The app's own QML module is compiled into the executable
+as static resources/plugins.
 
 ```powershell
 cargo build --release --locked
-& "$env:QT_KIT\bin\windeployqt.exe" --release --qmldir qml target\release\monograph_rust_qt.exe
+& "$env:QT_KIT\bin\windeployqt.exe" --release --qmldir qml target\release\rust_cxxqt_starter.exe
 ```
 
-If `windeployqt` is not found next to `qmake`, run it from the Qt kit's `bin`
-directory. Verify that the deployed directory includes the Qt Quick Controls
-and Qt Quick Layouts QML modules before distributing.
-
-Qt Quick Controls 2 is available under LGPLv3, GPLv3, or a commercial Qt
-license depending on the Qt distribution and terms. Review the
-[Qt licensing terms](https://www.qt.io/licensing/) before distributing.
+Verify the deployed directory includes the Qt Quick Controls and Layouts QML
+modules before distributing. Qt Quick Controls 2 is available under LGPLv3,
+GPLv3, or a commercial Qt license; review the
+[Qt licensing terms](https://www.qt.io/licensing/) before distribution.

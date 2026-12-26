@@ -1,4 +1,4 @@
-//! Monograph Rust Qt - Qt-free application logic and optional Qt bindings.
+//! Rust cxx-qt starter - Qt-free application logic and optional Qt bindings.
 
 pub mod app;
 #[cfg(feature = "qt")]
@@ -19,16 +19,16 @@ macro_rules! init_qt {
         unsafe extern "C" {
             fn cxx_qt_init_crate_cxx_qt() -> bool;
             fn cxx_qt_init_crate_cxx_qt_lib() -> bool;
-            fn cxx_qt_init_crate_monograph_rust_qt() -> bool;
-            fn cxx_qt_init_qml_module_com_monograph_workspace() -> bool;
+            fn cxx_qt_init_crate_rust_cxxqt_starter() -> bool;
+            fn cxx_qt_init_qml_module_com_rustcxxqt_starter() -> bool;
         }
 
         #[used]
         static CXX_QT_INITIALIZERS: [unsafe extern "C" fn() -> bool; 4] = [
             cxx_qt_init_crate_cxx_qt,
             cxx_qt_init_crate_cxx_qt_lib,
-            cxx_qt_init_crate_monograph_rust_qt,
-            cxx_qt_init_qml_module_com_monograph_workspace,
+            cxx_qt_init_crate_rust_cxxqt_starter,
+            cxx_qt_init_qml_module_com_rustcxxqt_starter,
         ];
     };
 }

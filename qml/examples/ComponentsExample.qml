@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-import com.monograph.workspace 1.0
+import com.rustcxxqt.starter 1.0
 
 ApplicationWindow {
     id: window

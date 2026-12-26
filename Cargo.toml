@@ -1,9 +1,9 @@
 ﻿[package]
-name = "monograph_rust_qt"
+name = "rust_cxxqt_starter"
 version = "0.1.0"
 edition = "2024"
 build = "build.rs"
-default-run = "monograph_rust_qt"
+default-run = "rust_cxxqt_starter"
 
 [features]
 default = ["qt"]
@@ -15,7 +15,7 @@ qt = [
 ]
 
 [[bin]]
-name = "monograph_rust_qt"
+name = "rust_cxxqt_starter"
 path = "src/main.rs"
 required-features = ["qt"]
 

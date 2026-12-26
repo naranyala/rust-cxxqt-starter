@@ -1,4 +1,9 @@
-use crate::app::calendar::{self, Calendar};
+//! Calendar QObject bridge.
+//!
+//! Exposes a validated ISO-date selection to QML. Invalid or no-op selections
+//! do not emit signals and do not touch persistence.
+
+use crate::app::calendar::Calendar;
 use crate::bridge::store::SettingsStore;
 use core::pin::Pin;
 use cxx_qt::CxxQtType;
@@ -53,26 +58,27 @@ impl Default for CalendarModelRust {
 
 impl qobject::CalendarModel {
     /// Returns `true` when a valid, new date was selected.
+    ///
+    /// Invalid format and no-op selections are ignored (no signal, no save).
     pub fn select_date(mut self: Pin<&mut Self>, value: QString) -> bool {
-        let text = value.to_string();
-        let changed = self.as_mut().rust_mut().calendar.set_selected_date(&text);
+        // Normalize at the boundary; domain validates the canonical ISO shape.
+        let selected = value.to_string().trim().to_owned();
+        let changed = self
+            .as_mut()
+            .rust_mut()
+            .calendar
+            .set_selected_date(&selected);
         if !changed {
             return false;
         }
-        let selected = text.trim().to_owned();
+
         {
             let mut rust = self.as_mut().rust_mut();
             rust.selected_date = QString::from(&selected);
             rust.store
-                .update(|settings| settings.selected_date = Some(selected));
+                .update(|settings| settings.selected_date = Some(selected.clone()));
         }
         self.as_mut().selected_date_changed();
         true
     }
-}
-
-/// Exposed for the settings-compatibility tests without touching Qt.
-#[allow(dead_code)]
-pub(crate) fn is_valid_iso_date(value: &str) -> bool {
-    calendar::iso_date_is_valid(value)
 }

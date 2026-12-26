@@ -17,7 +17,7 @@ Target stack:
 Verification note: on 2026-12-22 the Cargo-only build, native tests, clippy,
 docs, headless main/example smoke tests, and settings persistence/invalid-JSON
 checks passed on Linux with Qt 6.8.3 (GCC). On 2026-12-24 `./run.sh` was also
-verified to launch the visible `Monograph Workspace` X11 window on a Wayland
+verified to launch the visible `Rust cxx-qt Starter` X11 window on a Wayland
 session via xcb (XWayland). Items that explicitly depend on the Windows MSVC
 kit or a release deployment are still pending and remain unchecked.
 
@@ -63,7 +63,7 @@ and GUI parity remain blocked here because `qmake`/Qt 6.8.3 MSVC kit is not inst
     `serde_json`, `tempfile`).
   - [x] Regenerate `Cargo.lock` and keep `--locked` in run/release flows.
 - [x] Rewrite `build.rs` around
-  `CxxQtBuilder::new_qml_module(QmlModule::new("com.monograph.workspace").qml_files(...))`
+  `CxxQtBuilder::new_qml_module(QmlModule::new("com.rustcxxqt.starter").qml_files(...))`
   with `.files([...])` listing every file containing `#[cxx_qt::bridge]`,
   `.qt_module("Quick")` / `"QuickControls2"` as needed, and early return when
   `CARGO_FEATURE_QT` is absent.
@@ -88,7 +88,7 @@ and GUI parity remain blocked here because `qmake`/Qt 6.8.3 MSVC kit is not inst
 - [x] `src/app/launcher.rs`: move `Project`, title/description, fuzzy search
   over titles then descriptions (preserve current ordering/dedupe).
 - [x] `src/app/settings.rs`: keep `Settings`/`Todo` serde schema and
-  `settings.json` path (`com`/`Monograph`/`Monograph Rust Qt`) unchanged.
+  `settings.json` path (`com`/`RustCxxQtStarter`/`Rust cxx-qt Starter`) (renamed with the project; previous project-name path is not auto-migrated).
 - [x] Remove global `thread_local! STATE`/`Ui` architecture from `main.rs`.
 - [x] Add/extend unit tests for counter, todo, calendar, launcher, settings;
   ensure they run with `cargo test --no-default-features --lib`.
@@ -126,7 +126,7 @@ and GUI parity remain blocked here because `qmake`/Qt 6.8.3 MSVC kit is not inst
 
 ## Phase 4 — QML UI (`qml/`)
 
-- [x] `Main.qml`: window title "Monograph Workspace", 720x540 default,
+- [x] `Main.qml`: window title "Rust cxx-qt Starter", 720x540 default,
   page/stack navigation (launcher, counter, todo, calendar), back action.
 - [x] `Launcher.qml`: search field (fuzzy filter as you type), result list
   with title/description, count label, "Open selected project" button,

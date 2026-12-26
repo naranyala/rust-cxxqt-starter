@@ -51,7 +51,7 @@ if [[ -d "$qt_root/lib" ]]; then
 fi
 
 if [[ $# -eq 0 ]]; then
-  set -- run --locked --bin monograph_rust_qt
+  set -- run --locked --bin rust_cxxqt_starter
 fi
 
 echo "==> Using QMAKE: $QMAKE"

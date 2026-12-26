@@ -11,7 +11,7 @@
 #>
 param(
     [string]$QmakePath = $env:QMAKE,
-    [string]$CargoArgs = "run --locked --bin monograph_rust_qt",
+    [string]$CargoArgs = "run --locked --bin rust_cxxqt_starter",
     [switch]$SkipMsvcEnv
 )
 

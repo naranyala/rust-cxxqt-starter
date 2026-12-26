@@ -1,3 +1,9 @@
+//! Counter QObject bridge.
+//!
+//! Thin adapter over `app::counter::Counter`. The domain decides whether a
+//! mutation is valid; this layer converts values for QML, emits only real
+//! property changes, and persists the counter value.
+
 use crate::app::counter::Counter;
 use crate::bridge::store::SettingsStore;
 use core::pin::Pin;
@@ -8,10 +14,14 @@ pub mod qobject {
     extern "RustQt" {
         #[qobject]
         #[qml_element]
-        #[qproperty(i64, count)]
+        #[qproperty(i64, count, READ, NOTIFY = count_changed)]
         #[qproperty(bool, can_undo, cxx_name = "canUndo", READ, NOTIFY = can_undo_changed)]
         #[qproperty(bool, can_redo, cxx_name = "canRedo", READ, NOTIFY = can_redo_changed)]
         type CounterModel = super::CounterModelRust;
+
+        #[qsignal]
+        #[cxx_name = "countChanged"]
+        fn count_changed(self: Pin<&mut CounterModel>);
 
         #[qsignal]
         #[cxx_name = "canUndoChanged"]
@@ -81,31 +91,50 @@ impl qobject::CounterModel {
         self.apply(Counter::redo);
     }
 
+    /// Apply a domain mutation and sync only the Qt state that actually changed.
+    ///
+    /// This keeps the bridge thin: Rust domain owns the rules, Qt owns
+    /// notifications. No signals/persistence happen for no-op mutations.
     fn apply(mut self: Pin<&mut Self>, change: impl FnOnce(&mut Counter) -> bool) {
         let changed = change(&mut self.as_mut().rust_mut().counter);
         if !changed {
             return;
         }
-        let (value, can_undo, can_redo, previous_can_undo, previous_can_redo) = {
+
+        let (value, can_undo, can_redo, prev_count, prev_can_undo, prev_can_redo) = {
             let model = self.as_ref();
             let rust = model.rust();
             (
                 rust.counter.value(),
                 rust.counter.can_undo(),
                 rust.counter.can_redo(),
+                rust.count,
                 rust.can_undo,
                 rust.can_redo,
             )
         };
-        self.as_mut().set_count(display_value(value));
-        self.as_mut().rust_mut().can_undo = can_undo;
-        self.as_mut().rust_mut().can_redo = can_redo;
-        if previous_can_undo != can_undo {
+        let next_count = display_value(value);
+
+        // Update Qt-facing state first, then emit only real transitions.
+        {
+            let mut rust = self.as_mut().rust_mut();
+            rust.count = next_count;
+            rust.can_undo = can_undo;
+            rust.can_redo = can_redo;
+        }
+        if prev_count != next_count {
+            self.as_mut().count_changed();
+        }
+        if prev_can_undo != can_undo {
             self.as_mut().can_undo_changed();
         }
-        if previous_can_redo != can_redo {
+        if prev_can_redo != can_redo {
             self.as_mut().can_redo_changed();
         }
-        self.store.update(|settings| settings.count = value);
+
+        self.as_ref()
+            .rust()
+            .store
+            .update(|settings| settings.count = value);
     }
 }
