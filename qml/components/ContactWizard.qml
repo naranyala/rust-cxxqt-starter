@@ -2,6 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
+import com.rustcxxqt.starter 1.0
+
 Dialog {
     id: wizard
     property int step: 0
@@ -14,6 +16,12 @@ Dialog {
     width: 440
     height: 300
     closePolicy: Popup.CloseOnEscape
+
+    background: Rectangle {
+        radius: 8
+        color: AppTheme.surface
+        border.color: AppTheme.border
+    }
 
     function isNameValid() {
         return fullName.trim().length > 0;
@@ -85,7 +93,7 @@ Dialog {
                   : (wizard.step === 1 ? qsTr("Email address") : qsTr("Review"))
             font.pixelSize: 18
             font.weight: Font.DemiBold
-            color: "#172554"
+            color: AppTheme.text
         }
 
         Label {
@@ -95,15 +103,23 @@ Dialog {
                   : (wizard.step === 1
                      ? qsTr("Enter an address such as name@example.com.")
                      : qsTr("Check your details before finishing."))
-            color: "#52647d"
+            color: AppTheme.textSecondary
             wrapMode: Text.WordWrap
         }
 
         TextField {
+            id: nameInput
             Layout.fillWidth: true
             visible: wizard.step === 0
             placeholderText: qsTr("Full name")
             text: wizard.fullName
+            color: AppTheme.text
+            placeholderTextColor: AppTheme.textMuted
+            background: Rectangle {
+                radius: 6
+                color: AppTheme.surfaceAlt
+                border.color: nameInput.activeFocus ? AppTheme.accent : AppTheme.border
+            }
             selectByMouse: true
             onTextEdited: {
                 wizard.fullName = text;
@@ -113,10 +129,18 @@ Dialog {
         }
 
         TextField {
+            id: emailInput
             Layout.fillWidth: true
             visible: wizard.step === 1
             placeholderText: qsTr("Email address")
             text: wizard.email
+            color: AppTheme.text
+            placeholderTextColor: AppTheme.textMuted
+            background: Rectangle {
+                radius: 6
+                color: AppTheme.surfaceAlt
+                border.color: emailInput.activeFocus ? AppTheme.accent : AppTheme.border
+            }
             selectByMouse: true
             onTextEdited: {
                 wizard.email = text;
@@ -131,7 +155,7 @@ Dialog {
             text: qsTr("Name: %1\nEmail: %2")
                   .arg(wizard.fullName.trim())
                   .arg(wizard.email.trim())
-            color: "#1e293b"
+            color: AppTheme.text
             wrapMode: Text.WordWrap
         }
 
@@ -139,7 +163,7 @@ Dialog {
             Layout.fillWidth: true
             visible: wizard.error.length > 0
             text: wizard.error
-            color: "#b91c1c"
+            color: AppTheme.danger
             wrapMode: Text.WordWrap
         }
 

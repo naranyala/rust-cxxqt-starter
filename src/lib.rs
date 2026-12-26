@@ -3,6 +3,7 @@
 pub mod app;
 #[cfg(feature = "qt")]
 pub mod bridge;
+pub mod reactive;
 pub mod utilities;
 
 /// Force the cxx-qt and QML module initializers into a final binary.

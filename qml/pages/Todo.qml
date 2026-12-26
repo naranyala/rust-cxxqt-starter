@@ -35,18 +35,25 @@ Item {
             text: qsTr("Todo")
             font.pixelSize: 26
             font.weight: Font.DemiBold
-            color: "#172554"
+            color: AppTheme.text
         }
 
         Label {
             text: qsTr("Add tasks and check them off as you finish.")
-            color: "#52647d"
+            color: AppTheme.textSecondary
         }
 
         TextField {
             id: draft
             Layout.fillWidth: true
             placeholderText: qsTr("Enter a new task…")
+            color: AppTheme.text
+            placeholderTextColor: AppTheme.textMuted
+            background: Rectangle {
+                radius: 6
+                color: AppTheme.surfaceAlt
+                border.color: draft.activeFocus ? AppTheme.accent : AppTheme.border
+            }
             onAccepted: page.addTask()
             selectByMouse: true
         }
@@ -71,6 +78,13 @@ Item {
                 required property int index
                 width: ListView.view.width
                 highlighted: ListView.isCurrentItem
+                background: Rectangle {
+                    radius: 6
+                    color: taskDelegate.highlighted
+                           ? AppTheme.accentSoft
+                           : (taskDelegate.hovered ? AppTheme.surfaceHover : AppTheme.surface)
+                    border.color: AppTheme.border
+                }
                 onClicked: taskList.currentIndex = index
                 contentItem: RowLayout {
                     spacing: 8
@@ -85,7 +99,8 @@ Item {
                     Label {
                         Layout.fillWidth: true
                         text: model.text
-                        color: "#1e293b"
+                        color: AppTheme.text
+                        opacity: taskDelegate.done ? 0.55 : 1.0
                         font.strikeout: taskDelegate.done
                         elide: Text.ElideRight
                     }

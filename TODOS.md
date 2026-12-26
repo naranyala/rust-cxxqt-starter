@@ -148,6 +148,11 @@ and GUI parity remain blocked here because `qmake`/Qt 6.8.3 MSVC kit is not inst
 - [x] Register all models/QML files in the `QmlModule`; verify QML type
   generation and headless runtime loading (Qt 6.8.3 `qmlcachegen` + app smoke
   tests produced no QML errors).
+- [x] Replace the light palette with a blend-matched dark theme: shared
+  `qml/theme/AppTheme.qml` singleton, `palette` mirroring in every
+  `ApplicationWindow`, and restyled pages, components, and example views.
+- [x] Add `qml/examples/ReactiveApiExample.qml` (with `examples/reactive_api.rs`)
+  as an interactive showcase: one panel per extended reactivity API.
 
 ## Phase 5 — Remove legacy Qt Widgets bridge and examples
 
@@ -182,7 +187,7 @@ and GUI parity remain blocked here because `qmake`/Qt 6.8.3 MSVC kit is not inst
   - [x] `cargo doc --no-deps`
   - [ ] `cargo build --release --locked`
 - [ ] Manual parity checklist:
-  - [ ] Launcher fuzzy search/ranking, empty query lists all 3 projects,
+  - [ ] Launcher fuzzy search/ranking, empty query lists all 5 projects,
     Enter/open/back/Escape work.
   - [ ] Counter increment/decrement/reset/undo/redo, button enable states.
   - [ ] Todo add/trim/ignore-blank, toggle, delete selected, persistence.
@@ -193,6 +198,48 @@ and GUI parity remain blocked here because `qmake`/Qt 6.8.3 MSVC kit is not inst
     validation prevents invalid name/email progression.
 - [x] Add Linux/macOS native build/run support and remove Windows-only script
   guards (verified on Linux Wayland/XWayland with Qt 6.8.3 GCC).
+
+## Phase 7 — Dedicated signal-based reactivity runtime
+
+- [x] Implement Qt-free, GUI-thread-local reactive graph in `src/reactive/`
+      (`Runtime`, `Signal<T>`, `Computed<T>`, `Effect`, `RuntimeStats`).
+- [x] Automatic dependency tracking with dynamic dependencies, equality guards,
+      nested `Runtime::batch`, effect disposal, cycle detection, and panic-safe
+      batch/flush cleanup.
+- [x] Add 15 unit tests + doctest; `cargo test --no-default-features` stays
+      Qt-free and green.
+- [x] Add `ReactiveDemoModel` bridge (`src/bridge/reactive_demo.rs`) and
+      `examples/reactive.rs` + `qml/examples/ReactiveExample.qml` demo.
+- [x] Verify Qt-enabled check/clippy/test/build and offscreen smoke runs
+      with Qt 6.8.3 GCC.
+- [x] Migrate all four launcher bridges (`counter`, `todo`, `calendar`,
+      `launcher`) to `Signal<Domain>` / `Computed` / `Effect` via the shared
+      `ReactiveView` adapter (`src/bridge/reactive_adapter.rs`), preserving the
+      QML property/invokable contract, balanced list-model notifications, and
+      `SettingsStore` persistence.
+- [x] Add adapter unit test verifying initial-load skip, derived snapshots,
+      equality guards, and batch coalescing.
+- [x] Enrich runtime API: `peek`/`untracked`, `watch`, `on_cleanup`, custom
+      equality (`signal_with`/`computed_with`), `map`/`zip`, `writable`,
+      explicit `flush`, `transaction` rollback, `pause`/`resume`, named nodes
+      and `describe()`.
+- [x] Cover every new API with unit tests (27 runtime tests + 1 adapter test +
+      2 doctests; 43 Qt-enabled unit tests total).
+- [x] Add `ReactiveApiDemoModel` showcase bridge
+      (`src/bridge/reactive_api_demo.rs`) with `WritableComputed::named` and a
+      `sync()` that diffs a 14-field snapshot, so every panel demos one API:
+      `writable`, `map`/`zip`, `watch`, `on_cleanup`, `untracked`/`peek`,
+      `signal_with`, `pause`/`resume`, `transaction` commit + rollback, and
+      `describe()`.
+- [x] List the reactive demos in the launcher GUI: `Project::Reactive` and
+      `Project::ReactiveApi` entries, shared pages `qml/pages/Reactive.qml` /
+      `qml/pages/ReactiveApi.qml` hosted by `Main.qml` (the example binaries
+      are now thin windows around them), plus title-first fuzzy ranking so
+      short queries stay precise.
+- [x] Dedicated launcher validation added first and kept green:
+      `every_project_is_routed_and_hosted_by_main_qml` requires every `Project`
+      to have a page file and `Main.qml` to route and host it, and
+      `demo_projects_are_searchable` covers the new entries.
 
 ## Definition of done
 

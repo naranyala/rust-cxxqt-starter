@@ -1,6 +1,6 @@
 //! Calendar selection state.
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Calendar {
     selected_date: Option<String>,
 }

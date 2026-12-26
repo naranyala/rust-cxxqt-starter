@@ -112,7 +112,7 @@ fn prepare_qt_env() {
 
 #[cfg(feature = "qt")]
 fn main() {
-    use cxx_qt_build::{CxxQtBuilder, QmlModule};
+    use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 
     prepare_qt_env();
 
@@ -125,13 +125,20 @@ fn main() {
                 "qml/pages/Counter.qml",
                 "qml/pages/Todo.qml",
                 "qml/pages/Calendar.qml",
+                "qml/pages/Reactive.qml",
+                "qml/pages/ReactiveApi.qml",
                 "qml/components/Accordion.qml",
                 "qml/components/AccordionSection.qml",
                 "qml/components/ConfirmDialog.qml",
                 "qml/components/ContactWizard.qml",
                 "qml/examples/CounterExample.qml",
                 "qml/examples/ComponentsExample.qml",
+                "qml/examples/ReactiveExample.qml",
+                "qml/examples/ReactiveApiExample.qml",
             ])
+            // `pragma Singleton` is not auto-detected; mark it so the generated
+            // qmldir contains `singleton AppTheme 1.0 ...`.
+            .qml_file(QmlFile::from("qml/theme/AppTheme.qml").singleton(true))
             .depend("QtQuick")
             .depend("QtQuick.Controls")
             .depend("QtQuick.Layouts"),
@@ -143,6 +150,8 @@ fn main() {
         "src/bridge/calendar.rs",
         "src/bridge/counter.rs",
         "src/bridge/launcher.rs",
+        "src/bridge/reactive_api_demo.rs",
+        "src/bridge/reactive_demo.rs",
         "src/bridge/todo.rs",
     ])
     .build();

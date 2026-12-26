@@ -24,12 +24,12 @@ Item {
             text: qsTr("Counter")
             font.pixelSize: 26
             font.weight: Font.DemiBold
-            color: "#172554"
+            color: AppTheme.text
         }
 
         Label {
             text: qsTr("Track a number. Changes are saved automatically.")
-            color: "#52647d"
+            color: AppTheme.textSecondary
         }
 
         Label {
@@ -37,7 +37,7 @@ Item {
             text: counterModel.count
             font.pixelSize: 24
             font.weight: Font.DemiBold
-            color: "#1d4ed8"
+            color: AppTheme.accentHover
         }
 
         RowLayout {

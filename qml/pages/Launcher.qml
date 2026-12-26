@@ -40,12 +40,12 @@ Item {
             text: qsTr("Project launcher")
             font.pixelSize: 26
             font.weight: Font.DemiBold
-            color: "#172554"
+            color: AppTheme.text
         }
 
         Label {
             text: qsTr("Search and open a project.")
-            color: "#52647d"
+            color: AppTheme.textSecondary
         }
 
         TextField {
@@ -53,6 +53,13 @@ Item {
             Layout.fillWidth: true
             placeholderText: qsTr("Fuzzy search projects…")
             text: launcherModel.query
+            color: AppTheme.text
+            placeholderTextColor: AppTheme.textMuted
+            background: Rectangle {
+                radius: 6
+                color: AppTheme.surfaceAlt
+                border.color: search.activeFocus ? AppTheme.accent : AppTheme.border
+            }
             onTextEdited: launcherModel.query = text
             onAccepted: page.openSelected()
             focus: true
@@ -63,7 +70,7 @@ Item {
             text: launcherModel.results.length === 1
                   ? qsTr("1 project")
                   : qsTr("%1 projects").arg(launcherModel.results.length)
-            color: "#52647d"
+            color: AppTheme.textSecondary
         }
 
         ListView {
@@ -81,6 +88,13 @@ Item {
                 width: ListView.view.width
                 text: modelData.title + "  ·  " + modelData.description
                 highlighted: ListView.isCurrentItem
+                background: Rectangle {
+                    radius: 6
+                    color: projectDelegate.highlighted
+                           ? AppTheme.accentSoft
+                           : (projectDelegate.hovered ? AppTheme.surfaceHover : AppTheme.surface)
+                    border.color: AppTheme.border
+                }
                 onClicked: projects.currentIndex = index
                 onDoubleClicked: page.openProject(modelData.id)
             }

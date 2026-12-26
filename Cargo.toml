@@ -29,6 +29,16 @@ name = "components"
 path = "examples/components.rs"
 required-features = ["qt"]
 
+[[example]]
+name = "reactive"
+path = "examples/reactive.rs"
+required-features = ["qt"]
+
+[[example]]
+name = "reactive_api"
+path = "examples/reactive_api.rs"
+required-features = ["qt"]
+
 [dependencies]
 anyhow = "1"
 cxx = { version = "1", optional = true }

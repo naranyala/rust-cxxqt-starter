@@ -2,6 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
+import com.rustcxxqt.starter 1.0
+
 Rectangle {
     id: section
     property string title
@@ -11,8 +13,8 @@ Rectangle {
     implicitHeight: layout.implicitHeight + 16
     Layout.fillWidth: true
     radius: 6
-    color: "#ffffff"
-    border.color: "#d8e0eb"
+    color: AppTheme.surface
+    border.color: AppTheme.border
 
     onExpandedChanged: {
         if (expanded) {

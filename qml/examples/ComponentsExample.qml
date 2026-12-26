@@ -10,7 +10,29 @@ ApplicationWindow {
     height: 480
     visible: true
     title: qsTr("Qt Components Demo")
-    color: "#f5f7fb"
+    color: AppTheme.window
+
+    palette.window: AppTheme.window
+    palette.windowText: AppTheme.text
+    palette.base: AppTheme.surfaceAlt
+    palette.alternateBase: AppTheme.surfaceHover
+    palette.text: AppTheme.text
+    palette.toolTipBase: AppTheme.surfaceAlt
+    palette.toolTipText: AppTheme.text
+    palette.button: AppTheme.surfaceAlt
+    palette.buttonText: AppTheme.text
+    palette.brightText: AppTheme.text
+    palette.light: AppTheme.surfaceHover
+    palette.midlight: AppTheme.border
+    palette.dark: AppTheme.border
+    palette.mid: AppTheme.border
+    palette.shadow: "#05080f"
+    palette.highlight: AppTheme.accent
+    palette.highlightedText: AppTheme.textOnAccent
+    palette.link: AppTheme.accentHover
+    palette.linkVisited: AppTheme.accent
+    palette.placeholderText: AppTheme.textMuted
+    palette.accent: AppTheme.accent
 
     property string statusText: qsTr("No dialog or wizard submitted yet.")
 
@@ -23,17 +45,17 @@ ApplicationWindow {
             text: qsTr("Component demos")
             font.pixelSize: 22
             font.weight: Font.DemiBold
-            color: "#172554"
+            color: AppTheme.text
         }
 
         Label {
             text: qsTr("Expand a section to explore each control.")
-            color: "#52647d"
+            color: AppTheme.textSecondary
         }
 
         Label {
             text: window.statusText
-            color: "#1d4ed8"
+            color: AppTheme.accentHover
             font.weight: Font.DemiBold
         }
 
@@ -49,7 +71,7 @@ ApplicationWindow {
                 Label {
                     Layout.fillWidth: true
                     text: qsTr("This section can be collapsed. Open another to close it.")
-                    color: "#1e293b"
+                    color: AppTheme.text
                     wrapMode: Text.WordWrap
                 }
             }
@@ -60,7 +82,7 @@ ApplicationWindow {
                 Label {
                     Layout.fillWidth: true
                     text: qsTr("A modal dialog blocks the parent window until it closes.")
-                    color: "#1e293b"
+                    color: AppTheme.text
                     wrapMode: Text.WordWrap
                 }
                 Button {
@@ -78,7 +100,7 @@ ApplicationWindow {
                 Label {
                     Layout.fillWidth: true
                     text: qsTr("Required fields are checked before moving to the next step.")
-                    color: "#1e293b"
+                    color: AppTheme.text
                     wrapMode: Text.WordWrap
                 }
                 Button {

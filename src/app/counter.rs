@@ -5,7 +5,7 @@ use crate::utilities::History;
 /// Maximum number of undo steps retained in memory.
 pub const HISTORY_LIMIT: usize = 100;
 
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Counter {
     history: History<u64>,
 }

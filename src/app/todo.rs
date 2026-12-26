@@ -2,7 +2,7 @@
 
 use super::settings::Todo;
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TodoList {
     todos: Vec<Todo>,
 }

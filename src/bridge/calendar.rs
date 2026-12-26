@@ -1,10 +1,13 @@
-//! Calendar QObject bridge.
+//! Calendar QObject bridge, driven by `crate::reactive`.
 //!
-//! Exposes a validated ISO-date selection to QML. Invalid or no-op selections
-//! do not emit signals and do not touch persistence.
+//! `Signal<Calendar>` holds the validated selection. A `Computed` derives the
+//! Qt-facing ISO date string, an `Effect` persists real changes, and `sync()`
+//! emits `selectedDateChanged` only when the published view actually differs.
 
-use crate::app::calendar::Calendar;
+use crate::app::calendar::{Calendar, iso_date_is_valid};
+use crate::bridge::reactive_adapter::{ReactiveView, apply_state};
 use crate::bridge::store::SettingsStore;
+use crate::reactive::{Runtime, Signal};
 use core::pin::Pin;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
@@ -38,21 +41,55 @@ pub mod qobject {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CalendarView {
+    selected_date: String,
+}
+
 pub struct CalendarModelRust {
     selected_date: QString,
-    calendar: Calendar,
-    store: SettingsStore,
+    rt: Runtime,
+    state: Signal<Calendar>,
+    view: ReactiveView<CalendarView>,
 }
 
 impl Default for CalendarModelRust {
     fn default() -> Self {
         let (store, settings) = SettingsStore::load();
-        let calendar = Calendar::new(settings.selected_date);
+        let rt = Runtime::new();
+        let state = rt.signal(Calendar::new(settings.selected_date));
+        let selected_date_value = rt.computed({
+            let state = state.clone();
+            move |_| state.get().selected_date().unwrap_or("").to_owned()
+        });
+        let view = ReactiveView::new(
+            &rt,
+            {
+                let selected_date_value = selected_date_value.clone();
+                move |_| CalendarView {
+                    selected_date: selected_date_value.get(),
+                }
+            },
+            {
+                let store = store.clone();
+                move |view: CalendarView| {
+                    store.update(|settings| settings.selected_date = Some(view.selected_date));
+                }
+            },
+        );
+        let initial = view.get();
         Self {
-            selected_date: QString::from(calendar.selected_date().unwrap_or("")),
-            calendar,
-            store,
+            selected_date: QString::from(&initial.selected_date),
+            rt,
+            state,
+            view,
         }
+    }
+}
+
+impl CalendarModelRust {
+    fn apply(&self, change: impl FnOnce(&mut Calendar)) -> bool {
+        self.rt.batch(|| apply_state(&self.state, change))
     }
 }
 
@@ -63,22 +100,25 @@ impl qobject::CalendarModel {
     pub fn select_date(mut self: Pin<&mut Self>, value: QString) -> bool {
         // Normalize at the boundary; domain validates the canonical ISO shape.
         let selected = value.to_string().trim().to_owned();
-        let changed = self
-            .as_mut()
-            .rust_mut()
-            .calendar
-            .set_selected_date(&selected);
-        if !changed {
+        if !iso_date_is_valid(&selected) {
             return false;
         }
-
-        {
-            let mut rust = self.as_mut().rust_mut();
-            rust.selected_date = QString::from(&selected);
-            rust.store
-                .update(|settings| settings.selected_date = Some(selected.clone()));
+        if self.as_ref().rust().apply(|calendar| {
+            calendar.set_selected_date(&selected);
+        }) {
+            self.as_mut().sync();
+            true
+        } else {
+            false
         }
-        self.as_mut().selected_date_changed();
-        true
+    }
+
+    fn sync(mut self: Pin<&mut Self>) {
+        let next = self.as_ref().rust().view.get();
+        let previous = self.as_ref().rust().selected_date.to_string();
+        self.as_mut().rust_mut().selected_date = QString::from(&next.selected_date);
+        if previous != next.selected_date {
+            self.as_mut().selected_date_changed();
+        }
     }
 }

@@ -84,12 +84,12 @@ Item {
             text: qsTr("Monthly Calendar")
             font.pixelSize: 26
             font.weight: Font.DemiBold
-            color: "#172554"
+            color: AppTheme.text
         }
 
         Label {
             text: qsTr("Browse months and select a day.")
-            color: "#52647d"
+            color: AppTheme.textSecondary
         }
 
         Label {
@@ -98,7 +98,7 @@ Item {
                   : qsTr("Selected date")
             font.pixelSize: 24
             font.weight: Font.DemiBold
-            color: "#1d4ed8"
+            color: AppTheme.accentHover
         }
 
         RowLayout {
@@ -113,7 +113,7 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 text: page.monthTitle()
                 font.weight: Font.DemiBold
-                color: "#172554"
+                color: AppTheme.text
             }
             Button {
                 text: "›"
@@ -121,33 +121,45 @@ Item {
             }
         }
 
-        MonthGrid {
-            id: monthGrid
+        Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            month: page.viewMonth
-            year: page.viewYear
-            locale: Qt.locale()
-            delegate: Rectangle {
-                required property var model
-                implicitWidth: 40
-                implicitHeight: 34
-                radius: 4
-                color: page.isSelected(model.date)
-                       ? "#2563eb"
-                       : (model.month === page.viewMonth ? "transparent" : "#e8edf5")
 
-                Text {
-                    anchors.centerIn: parent
-                    text: model.day
+            Rectangle {
+                anchors.fill: parent
+                radius: 8
+                color: AppTheme.surface
+                border.color: AppTheme.border
+            }
+
+            MonthGrid {
+                id: monthGrid
+                anchors.fill: parent
+                anchors.margins: 6
+                month: page.viewMonth
+                year: page.viewYear
+                locale: Qt.locale()
+                delegate: Rectangle {
+                    required property var model
+                    implicitWidth: 40
+                    implicitHeight: 34
+                    radius: 5
                     color: page.isSelected(model.date)
-                           ? "white"
-                           : (model.month === page.viewMonth ? "#1e293b" : "#94a3b8")
-                }
+                           ? AppTheme.accent
+                           : (model.month === page.viewMonth ? "transparent" : AppTheme.mutedDay)
 
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: page.selectDate(model.date)
+                    Text {
+                        anchors.centerIn: parent
+                        text: model.day
+                        color: page.isSelected(model.date)
+                               ? AppTheme.textOnAccent
+                               : (model.month === page.viewMonth ? AppTheme.text : AppTheme.textMuted)
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: page.selectDate(model.date)
+                    }
                 }
             }
         }

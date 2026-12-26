@@ -1,11 +1,13 @@
-//! Counter QObject bridge.
+//! Counter QObject bridge, driven by `crate::reactive`.
 //!
-//! Thin adapter over `app::counter::Counter`. The domain decides whether a
-//! mutation is valid; this layer converts values for QML, emits only real
-//! property changes, and persists the counter value.
+//! `Signal<Counter>` is the source of truth. `Computed` properties derive the
+//! Qt-facing count and undo/redo flags, an `Effect` persists real changes, and
+//! `sync()` projects the published view into Qt properties + change signals.
 
 use crate::app::counter::Counter;
+use crate::bridge::reactive_adapter::{ReactiveView, apply_state};
 use crate::bridge::store::SettingsStore;
+use crate::reactive::{Runtime, Signal};
 use core::pin::Pin;
 use cxx_qt::CxxQtType;
 
@@ -44,24 +46,70 @@ pub mod qobject {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CounterView {
+    count: i64,
+    can_undo: bool,
+    can_redo: bool,
+}
+
 pub struct CounterModelRust {
     count: i64,
     can_undo: bool,
     can_redo: bool,
-    counter: Counter,
-    store: SettingsStore,
+    rt: Runtime,
+    state: Signal<Counter>,
+    view: ReactiveView<CounterView>,
 }
 
 impl Default for CounterModelRust {
     fn default() -> Self {
         let (store, settings) = SettingsStore::load();
-        let counter = Counter::new(settings.count);
+        let rt = Runtime::new();
+        let state = rt.signal(Counter::new(settings.count));
+        let count_value = rt.computed({
+            let state = state.clone();
+            move |_| display_value(state.get().value())
+        });
+        let can_undo_value = rt.computed({
+            let state = state.clone();
+            move |_| state.get().can_undo()
+        });
+        let can_redo_value = rt.computed({
+            let state = state.clone();
+            move |_| state.get().can_redo()
+        });
+        let view = ReactiveView::new(
+            &rt,
+            {
+                let (count_value, can_undo_value, can_redo_value) = (
+                    count_value.clone(),
+                    can_undo_value.clone(),
+                    can_redo_value.clone(),
+                );
+                move |_| CounterView {
+                    count: count_value.get(),
+                    can_undo: can_undo_value.get(),
+                    can_redo: can_redo_value.get(),
+                }
+            },
+            {
+                let store = store.clone();
+                move |view: CounterView| {
+                    store.update(|settings| {
+                        settings.count = u64::try_from(view.count).unwrap_or(u64::MAX);
+                    });
+                }
+            },
+        );
+        let initial = view.get();
         Self {
-            count: display_value(counter.value()),
-            can_undo: counter.can_undo(),
-            can_redo: counter.can_redo(),
-            counter,
-            store,
+            count: initial.count,
+            can_undo: initial.can_undo,
+            can_redo: initial.can_redo,
+            rt,
+            state,
+            view,
         }
     }
 }
@@ -70,71 +118,71 @@ fn display_value(value: u64) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
 
+impl CounterModelRust {
+    fn apply(&self, change: impl FnOnce(&mut Counter)) -> bool {
+        self.rt.batch(|| apply_state(&self.state, change))
+    }
+}
+
 impl qobject::CounterModel {
     pub fn increment(self: Pin<&mut Self>) {
-        self.apply(Counter::increment);
+        self.apply(|counter| {
+            counter.increment();
+        });
     }
 
     pub fn decrement(self: Pin<&mut Self>) {
-        self.apply(Counter::decrement);
+        self.apply(|counter| {
+            counter.decrement();
+        });
     }
 
     pub fn reset(self: Pin<&mut Self>) {
-        self.apply(Counter::reset);
+        self.apply(|counter| {
+            counter.reset();
+        });
     }
 
     pub fn undo(self: Pin<&mut Self>) {
-        self.apply(Counter::undo);
+        self.apply(|counter| {
+            counter.undo();
+        });
     }
 
     pub fn redo(self: Pin<&mut Self>) {
-        self.apply(Counter::redo);
+        self.apply(|counter| {
+            counter.redo();
+        });
     }
 
-    /// Apply a domain mutation and sync only the Qt state that actually changed.
-    ///
-    /// This keeps the bridge thin: Rust domain owns the rules, Qt owns
-    /// notifications. No signals/persistence happen for no-op mutations.
-    fn apply(mut self: Pin<&mut Self>, change: impl FnOnce(&mut Counter) -> bool) {
-        let changed = change(&mut self.as_mut().rust_mut().counter);
-        if !changed {
-            return;
+    fn apply(mut self: Pin<&mut Self>, change: impl FnOnce(&mut Counter)) {
+        if self.as_ref().rust().apply(change) {
+            self.as_mut().sync();
         }
+    }
 
-        let (value, can_undo, can_redo, prev_count, prev_can_undo, prev_can_redo) = {
+    /// Emit only the Qt property signals whose derived values actually changed.
+    fn sync(mut self: Pin<&mut Self>) {
+        let next = self.as_ref().rust().view.get();
+        let previous = {
             let model = self.as_ref();
             let rust = model.rust();
-            (
-                rust.counter.value(),
-                rust.counter.can_undo(),
-                rust.counter.can_redo(),
-                rust.count,
-                rust.can_undo,
-                rust.can_redo,
-            )
+            (rust.count, rust.can_undo, rust.can_redo)
         };
-        let next_count = display_value(value);
-
-        // Update Qt-facing state first, then emit only real transitions.
         {
             let mut rust = self.as_mut().rust_mut();
-            rust.count = next_count;
-            rust.can_undo = can_undo;
-            rust.can_redo = can_redo;
+            rust.count = next.count;
+            rust.can_undo = next.can_undo;
+            rust.can_redo = next.can_redo;
         }
-        if prev_count != next_count {
+        if previous.0 != next.count {
             self.as_mut().count_changed();
         }
-        if prev_can_undo != can_undo {
+        if previous.1 != next.can_undo {
             self.as_mut().can_undo_changed();
         }
-        if prev_can_redo != can_redo {
+        if previous.2 != next.can_redo {
             self.as_mut().can_redo_changed();
         }
-
-        self.as_ref()
-            .rust()
-            .store
-            .update(|settings| settings.count = value);
     }
 }

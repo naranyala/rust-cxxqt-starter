@@ -1,9 +1,12 @@
-//! Launcher QObject bridge.
+//! Launcher QObject bridge, driven by `crate::reactive`.
 //!
-//! Read-only project results derived from `app::launcher::search`. Query updates
-//! are deduped to avoid redundant recomputation/signals.
+//! `Signal<String>` holds the query. A `Computed<Vec<Project>>` derives the
+//! fuzzy-ranked results, a view effect publishes a `LauncherView` snapshot, and
+//! `sync()` converts only real query/result transitions into Qt property changes.
 
-use crate::app::launcher;
+use crate::app::launcher::{self, Project};
+use crate::bridge::reactive_adapter::ReactiveView;
+use crate::reactive::{Runtime, Signal};
 use core::pin::Pin;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QVariant};
@@ -38,21 +41,49 @@ pub mod qobject {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LauncherView {
+    query: String,
+    results: Vec<Project>,
+}
+
 pub struct LauncherModelRust {
     query: QString,
     results: QList<QVariant>,
+    cached: LauncherView,
+    rt: Runtime,
+    query_signal: Signal<String>,
+    view: ReactiveView<LauncherView>,
 }
 
 impl Default for LauncherModelRust {
     fn default() -> Self {
+        let rt = Runtime::new();
+        let query_signal = rt.signal(String::new());
+        let results_computed = rt.computed({
+            let query = query_signal.clone();
+            move |_| launcher::search(&query.get())
+        });
+        let view = ReactiveView::from_project(&rt, {
+            let (query_signal, results_computed) = (query_signal.clone(), results_computed.clone());
+            move |_| LauncherView {
+                query: query_signal.get(),
+                results: results_computed.get(),
+            }
+        });
+        let initial = view.get();
         Self {
-            query: QString::default(),
-            results: build_results(""),
+            query: QString::from(&initial.query),
+            results: build_results(&initial.results),
+            cached: initial,
+            rt,
+            query_signal,
+            view,
         }
     }
 }
 
-fn project_to_qvariant(project: launcher::Project) -> QVariant {
+fn project_to_qvariant(project: Project) -> QVariant {
     let mut entry = QMap::<QMapPair_QString_QVariant>::default();
     entry.insert(
         QString::from("id"),
@@ -69,9 +100,9 @@ fn project_to_qvariant(project: launcher::Project) -> QVariant {
     QVariant::from(&entry)
 }
 
-fn build_results(query: &str) -> QList<QVariant> {
+fn build_results(projects: &[Project]) -> QList<QVariant> {
     let mut results = QList::<QVariant>::default();
-    for project in launcher::search(query) {
+    for &project in projects {
         results.append(project_to_qvariant(project));
     }
     results
@@ -79,17 +110,29 @@ fn build_results(query: &str) -> QList<QVariant> {
 
 impl qobject::LauncherModel {
     pub fn set_query(mut self: Pin<&mut Self>, query: QString) {
-        // Avoid redundant work/signals when QML re-assigns the same query.
-        if self.as_ref().rust().query == query {
-            return;
+        let next = query.to_string();
+        let changed = self
+            .as_ref()
+            .rust()
+            .rt
+            .batch(|| self.as_ref().rust().query_signal.set(next));
+        if changed {
+            self.as_mut().sync();
         }
-        let results = build_results(&query.to_string());
-        {
-            let mut rust = self.as_mut().rust_mut();
-            rust.query = query;
-            rust.results = results;
+    }
+
+    /// Emit only the Qt property signals whose published values changed.
+    fn sync(mut self: Pin<&mut Self>) {
+        let next = self.as_ref().rust().view.get();
+        let previous = self.as_ref().rust().cached.clone();
+        if previous.query != next.query {
+            self.as_mut().rust_mut().query = QString::from(&next.query);
+            self.as_mut().query_changed();
         }
-        self.as_mut().query_changed();
-        self.as_mut().results_changed();
+        if previous.results != next.results {
+            self.as_mut().rust_mut().results = build_results(&next.results);
+            self.as_mut().results_changed();
+        }
+        self.as_mut().rust_mut().cached = next;
     }
 }

@@ -10,7 +10,29 @@ ApplicationWindow {
     height: 260
     visible: true
     title: qsTr("Counter example")
-    color: "#f5f7fb"
+    color: AppTheme.window
+
+    palette.window: AppTheme.window
+    palette.windowText: AppTheme.text
+    palette.base: AppTheme.surfaceAlt
+    palette.alternateBase: AppTheme.surfaceHover
+    palette.text: AppTheme.text
+    palette.toolTipBase: AppTheme.surfaceAlt
+    palette.toolTipText: AppTheme.text
+    palette.button: AppTheme.surfaceAlt
+    palette.buttonText: AppTheme.text
+    palette.brightText: AppTheme.text
+    palette.light: AppTheme.surfaceHover
+    palette.midlight: AppTheme.border
+    palette.dark: AppTheme.border
+    palette.mid: AppTheme.border
+    palette.shadow: "#05080f"
+    palette.highlight: AppTheme.accent
+    palette.highlightedText: AppTheme.textOnAccent
+    palette.link: AppTheme.accentHover
+    palette.linkVisited: AppTheme.accent
+    palette.placeholderText: AppTheme.textMuted
+    palette.accent: AppTheme.accent
 
     CounterModel { id: counterModel }
 
@@ -23,14 +45,14 @@ ApplicationWindow {
             text: qsTr("Counter")
             font.pixelSize: 22
             font.weight: Font.DemiBold
-            color: "#172554"
+            color: AppTheme.text
         }
 
         Label {
             text: counterModel.count
             font.pixelSize: 24
             font.weight: Font.DemiBold
-            color: "#1d4ed8"
+            color: AppTheme.accentHover
         }
 
         RowLayout {

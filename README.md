@@ -9,9 +9,11 @@ no CMake, no hand-written C++ Widgets layer, and no manual C FFI: `cxx-qt-build`
 compiles the Rust bridges and registers the QML files into one static QML
 module.
 
-The demo window opens a launcher, counter, todo list, and monthly calendar.
-Two standalone examples demonstrate a single-model view and reusable QML
-components.
+The demo window opens a launcher with five projects — counter, todo, monthly
+calendar, a signal-reactivity demo, and the extended reactive-API showcase —
+all driven by a Qt-free signal-based reactivity runtime. Three standalone
+examples demonstrate a single-model view, reusable QML components, and the
+reactive graph in isolation.
 
 ## Project identifiers
 
@@ -37,8 +39,9 @@ cxx-qt bridges (src/bridge/)   #[cxx_qt::bridge] QObject / QAbstractListModel
   QString/QVariant conversion, signal emission, model notifications
         │
         ▼
-Qt-free domain (src/app/, src/utilities.rs)
+Qt-free domain (src/app/, src/utilities.rs)  +  reactive graph (src/reactive/)
   state transitions, validation, undo/redo, fuzzy search, atomic JSON
+  Signal / Computed / Effect, batching, automatic dependency tracking
         │
         ▼
 settings.json  (merged per-field by SettingsStore)
@@ -47,13 +50,15 @@ settings.json  (merged per-field by SettingsStore)
 Every mutation follows the same path:
 
 1. QML calls an invokable or writes a writable property.
-2. The bridge converts/validates at the Qt boundary and calls the domain layer.
-3. The domain returns whether the state actually changed.
+2. The bridge converts/validates at the Qt boundary and calls the domain layer
+   (or writes a `Signal` in the reactive graph).
+3. The domain returns whether the state actually changed; the reactive runtime
+   recomputes affected `Computed` nodes and runs `Effect`s once per batch.
 4. The bridge updates Qt-facing state, emits only the signals that changed, and
    persists only the affected field through `SettingsStore`.
 
-The domain layer in `src/app/` and `src/utilities.rs` has no Qt dependency and
-passes `cargo test --no-default-features`.
+The domain layer in `src/app/`, `src/utilities.rs`, and `src/reactive/` has no Qt
+dependency and passes `cargo test --no-default-features`.
 
 ## Quick start
 
@@ -131,9 +136,10 @@ cargo run --locked --bin rust_cxxqt_starter
 | Path | Purpose |
 | --- | --- |
 | [`src/app/`](src/app/) | Qt-free domain logic: counter history, todo state, calendar validation, launcher search, settings schema |
+| [`src/reactive/`](src/reactive/) | Qt-free signal-based reactivity runtime: `Runtime`, `Signal<T>`, `Computed<T>`, `Effect`, batching |
 | [`src/bridge/`](src/bridge/) | cxx-qt `QObject` bridges plus the shared `SettingsStore` helper |
 | [`src/utilities.rs`](src/utilities.rs) | `config_path`, atomic `JsonStore<T>`, `fuzzy_rank`, bounded `History<T>` |
-| [`qml/`](qml/) | Qt Quick views, reusable components, and example views |
+| [`qml/`](qml/) | Qt Quick views, reusable components, example views, and the `AppTheme` dark palette singleton |
 | [`src/lib.rs`](src/lib.rs) | Feature gates and `init_qt!()` |
 | [`src/main.rs`](src/main.rs) | `QGuiApplication` / `QQmlApplicationEngine` bootstrap |
 | [`examples/`](examples/) | Standalone Qt bootstrap binaries for the QML examples |
@@ -155,7 +161,8 @@ cargo test --no-default-features
 The contract for every module in `src/bridge/` is documented in
 [`src/bridge/mod.rs`](src/bridge/mod.rs):
 
-* Rust domain state in `src/app/` is the source of truth; bridges only adapt.
+* Rust domain state in `src/app/` lives in a `reactive::Signal`; `Computed`
+  nodes derive Qt-facing values and `Effect`s publish a snapshot + persist.
 * Convert and validate at the Qt boundary (`QString`, model indices).
 * Never panic across the FFI boundary; invalid input is a no-op or returns
   `false`.
@@ -164,14 +171,25 @@ The contract for every module in `src/bridge/` is documented in
 * Persist through `SettingsStore`, which reloads and merges only the owning
   field so models need no shared global state.
 
-### The four bridges
+### The bridges
 
-| Model | Qt shape | Domain | Highlights |
+| Model | Qt shape | State source | Highlights |
 | --- | --- | --- | --- |
-| `CounterModel` (`src/bridge/counter.rs`) | `QObject`, `#[qml_element]` | `app::counter::Counter` | Read-only `count`, `canUndo`, `canRedo` with explicit `countChanged`, `canUndoChanged`, `canRedoChanged`; invokables `increment`, `decrement`, `reset`, `undo`, `redo` |
-| `TodoModel` (`src/bridge/todo.rs`) | `QAbstractListModel`, `#[qml_element]` | `app::todo::TodoList` | `text`/`done` roles, `count` + `countChanged`; `addTodo`/`removeTodo`/`setDone` return `bool`; proper `begin/end` rows and `dataChanged`; parent/row contract enforced |
-| `CalendarModel` (`src/bridge/calendar.rs`) | `QObject`, `#[qml_element]` | `app::calendar::Calendar` | `selectedDate` + `selectedDateChanged`; `setSelectedDate` trims at the boundary, validates ISO `YYYY-MM-DD`, rejects invalid/no-op dates |
-| `LauncherModel` (`src/bridge/launcher.rs`) | `QObject`, `#[qml_element]` | `app::launcher::search` | Writable `query` (`setQuery`), read-only `results` (`QList<QVariant>` of `{id, title, description}`); dedupes identical queries and emits `queryChanged` + `resultsChanged` together |
+| `CounterModel` (`src/bridge/counter.rs`) | `QObject`, `#[qml_element]` | `Signal<app::counter::Counter>` | Computed `count`/`canUndo`/`canRedo`; invokables `increment`, `decrement`, `reset`, `undo`, `redo` run in `Runtime::batch`; only changed notify signals emitted |
+| `TodoModel` (`src/bridge/todo.rs`) | `QAbstractListModel`, `#[qml_element]` | `Signal<app::todo::TodoList>` | Computed row `count`, view effect snapshot; `addTodo`/`removeTodo`/`setDone` return `bool`, diffed into balanced `begin/end` rows and `dataChanged` |
+| `CalendarModel` (`src/bridge/calendar.rs`) | `QObject`, `#[qml_element]` | `Signal<app::calendar::Calendar>` | Computed ISO `selectedDate`; `setSelectedDate` trims at the boundary, validates ISO `YYYY-MM-DD`, rejects invalid/no-op dates |
+| `LauncherModel` (`src/bridge/launcher.rs`) | `QObject`, `#[qml_element]` | `Signal<String>` + `Computed<Vec<Project>>` | Writable `query` (`setQuery`), read-only `results` (`QList<QVariant>` of `{id, title, description}`); query edits recompute fuzzy results in one batch |
+| `ReactiveDemoModel` (`src/bridge/reactive_demo.rs`) | `QObject`, `#[qml_element]` | `reactive::Runtime` | Driven by `Signal`/`Computed`/`Effect`: `setFirst`, `setLast`, `batchUpdate`; exposes `fullName`, `status`, `effectRuns`, `computedRuns`, `graphEdges` |
+| `ReactiveApiDemoModel` (`src/bridge/reactive_api_demo.rs`) | `QObject`, `#[qml_element]` | `reactive::Runtime` | Showcase for the extended API: `Runtime::writable`, `map`/`zip`, `watch`, `on_cleanup`, `untracked`/`peek`, `signal_with`, `pause`/`resume`, `transaction` (commit + panic rollback), `describe` with named nodes |
+
+### QML theme
+
+All views share [`qml/theme/AppTheme.qml`](qml/theme/AppTheme.qml), a
+`pragma Singleton` dark palette (`window`, `surface`, `surfaceAlt`, `text`,
+`textSecondary`, `accent`, `danger`, …). Every `ApplicationWindow` copies the
+same values into its Basic-style `palette`, so Qt Quick Controls (buttons,
+text fields, dialogs, list delegates) pick up identical tones; custom
+surfaces read the colors directly from `AppTheme`.
 
 ### cxx-qt patterns used
 
@@ -205,21 +223,149 @@ type CounterModel = super::CounterModelRust;
 fn count_changed(self: Pin<&mut CounterModel>);
 ```
 
-The bridge updates stored Rust fields and emits only signals whose values
-changed; QML binds to `counterModel.count` / `counterModel.canUndo` and calls
-`counterModel.increment()` / `counterModel.undo()` directly.
+The reactive graph updates stored Rust fields and `sync()` emits only signals
+whose values changed; QML binds to `counterModel.count` /
+`counterModel.canUndo` and calls `counterModel.increment()` /
+`counterModel.undo()` directly.
+
+## Signal-based reactivity runtime
+
+[`src/reactive/`](src/reactive/) is a dedicated, Qt-free SolidJS-style reactivity
+runtime. Every launcher model (`counter`, `todo`, `calendar`, `launcher`) is
+driven by it: domain rules from `src/app/` run inside `Signal<Domain>`,
+`Computed` nodes derive Qt-facing values, and `Effect`s publish a view snapshot
+and persist real changes.
+
+The runtime is a single-threaded arena of nodes owned by the Qt GUI thread. It
+uses `Rc<RefCell<...>>`, so `Runtime`, `Signal<T>`, `Computed<T>`, and `Effect`
+are `!Send` / `!Sync` by construction — no lock is ever held across the cxx-qt
+FFI boundary.
+
+#### Core API
+
+| API | Behavior |
+| --- | --- |
+| `Runtime::signal(value)` -> `Signal<T>` | Writable value; `get()`, `peek()`, `set(value) -> bool`, `update(\|v\| ...) -> bool`, `map(f)`. Equal writes are ignored. |
+| `Runtime::signal_with(value, eq)` | Signal with a custom equality predicate (e.g. `f64` epsilon). |
+| `Runtime::computed(\|rt\| ...)` -> `Computed<T>` | Memoized derivation; first evaluated on read, invalidated when tracked dependencies change, recomputed eagerly during propagation, and equality-guarded with `PartialEq`. Supports `get()`, `peek()`, `map(f)`. |
+| `Runtime::computed_with(\|rt\| ..., eq)` | Computed with a custom equality predicate (no `PartialEq` bound on `T`). |
+| `Runtime::effect(\|rt\| ...)` -> `Effect` | Runs immediately to discover dependencies, then reruns once per batch when dependencies change; `dispose()`, `pause()`, `resume()`, `is_active()`, `is_paused()`. |
+| `Runtime::watch(derive, on_change)` -> `Effect` | Skips the initial run and calls `on_change(&old, &new)` on every real change of the derived value. |
+| `Runtime::writable(get, set)` -> `WritableComputed<T>` | Two-way derived value; `get`/`peek` read from a computed, `set`/`update` run the setter inside a batch and return whether the derived value changed. |
+| `Runtime::batch(\|\| ...)` | Coalesces nested writes into a single recomputation/effect pass. Panicking discards pending work and leaves the runtime usable. |
+| `Runtime::zip(&a, &b, f)` | Convenience computed combining two signals. |
+
+#### Lifecycle, control, and diagnostics
+
+| API | Behavior |
+| --- | --- |
+| `Runtime::on_cleanup(f)` | Registers a cleanup for the active effect or computed; runs before each rerun and on `Effect::dispose()`. Panics outside a reactive observer. |
+| `Runtime::untracked(\|\| ...)` | Temporarily disables dependency tracking; restores the observer stack even on panic. |
+| `Runtime::flush()` | Explicitly drains pending recomputes/effects (idempotent). |
+| `Runtime::transaction(\|\| ...)` -> `std::thread::Result<R>` | Atomic batch: commits effects on success; on panic rolls back signal values and nodes created inside, marks computeds dirty, discards cleanups/pending work, and leaves the runtime usable. |
+| `Runtime::stats()` / `Runtime::describe()` | Aggregate counts (`RuntimeStats`) or node-by-node `NodeInfo` (kind, name, dependencies, dependents, dirty/active/paused). |
+| `Signal::named` / `Computed::named` / `Effect::named` | Chainable diagnostic names surfaced by `describe()`. |
+
+Reading a signal or computed inside a computed/effect records a dependency
+automatically, and dependencies are rebuilt on every recomputation (branching
+is supported). Writes made by an effect (including `Signal::update`) are
+untracked, so an effect cannot accidentally subscribe to its own output.
+Self-referential computeds and runaway effect -> signal -> effect cycles are
+detected with a panic rather than an infinite loop.
+
+Example:
+
+```rust
+use rust_cxxqt_starter::reactive::Runtime;
+
+let rt = Runtime::new();
+let first = rt.signal("Ada".to_owned());
+let last = rt.signal("Lovelace".to_owned());
+let full = rt.computed({
+    let (first, last) = (first.clone(), last.clone());
+    move |_| format!("{} {}", first.get(), last.get()).trim().to_owned()
+});
+let observed = rt.signal(String::new());
+let _effect = rt.effect({
+    let (full, observed) = (full.clone(), observed.clone());
+    move |_| { observed.set(full.get()); }
+});
+
+assert_eq!(observed.get(), "Ada Lovelace");
+rt.batch(|| {
+    first.set("Grace".to_owned());
+    last.set("Hopper".to_owned());
+});
+assert_eq!(observed.get(), "Grace Hopper");
+
+let _watch = rt.watch(
+    move |_| full.get(),
+    move |old, new| println!("{old} -> {new}"),
+);
+```
+
+### Qt integration pattern
+
+[`src/bridge/reactive_adapter.rs`](src/bridge/reactive_adapter.rs) provides the
+shared `ReactiveView<S>` projection used by all four launcher bridges:
+
+```text
+QML invokable -> Runtime::batch -> Signal<Domain>
+                                      │
+                 Computed (Qt-facing values)
+                                      │
+              Effect -> Signal<View> ─┴─> Effect -> SettingsStore
+                                      │
+               QObject::sync(): diff View vs cached Qt fields
+                                      │
+                 emit only real property / model notifications
+```
+
+Effects never capture `Pin<&mut QObject>`, so no self-referential pointer or
+borrow crosses the cxx-qt FFI boundary. Persistence uses a dedicated effect
+that is implemented with `Runtime::watch` (so it registers its dependency on
+the initial run but skips saving the state loaded from `settings.json`). Each `sync()` compares the published
+snapshot against cached Qt fields and emits only real transitions;
+`TodoModel::sync()` diffs row sequences into `begin/endRemoveRows`,
+`begin/endInsertRows`, and `dataChanged`.
+
+[`src/bridge/reactive_demo.rs`](src/bridge/reactive_demo.rs) is the smaller
+standalone demo (`examples/reactive.rs`): `batchUpdate` coalesces two signal
+writes into one effect run and exposes `effectRuns` / `computedRuns` /
+`graphEdges` for inspection in QML.
+
+[`src/bridge/reactive_api_demo.rs`](src/bridge/reactive_api_demo.rs) is the
+extended-API showcase (`examples/reactive_api.rs`, loaded by
+`qml/examples/ReactiveApiExample.qml`): one panel per API — writable computed,
+`map`/`zip` derivations, `watch` transitions, `on_cleanup` ordering,
+untracked/`peek` run counters, epsilon equality, pausable effects,
+commit/rollback transactions, and the live `describe()` graph.
+
+Runtime internals and semantics are covered by 27 unit tests plus 2 doctests in
+`src/reactive/`; the adapter pipeline has an additional unit test in
+`src/bridge/reactive_adapter.rs` (43 unit tests total with `--features qt`).
 
 ## Demo workspace
 
 Type in the launcher search field to fuzzy-rank projects by title and
-description. Open the selected project with the button or Enter, and return to
-the launcher with **Back to launcher** or Escape.
+description (titles rank first; descriptions are only fuzzied when no title
+matches, so short queries stay precise). Open the selected project with the
+button or Enter, and return to the launcher with **Back to launcher** or Escape.
 
 | Project | Controls |
 | --- | --- |
 | Counter | Increment, decrement, reset, undo, redo; button states follow `canUndo`/`canRedo` |
 | Todo | Add tasks, check them off, delete the selected task; draft clears only on successful add |
 | Monthly Calendar | Browse months and select a date; invalid dates are ignored |
+| Signal Reactivity | Set names individually or with `Runtime::batch`; effect and computed run counters |
+| Reactive API Showcase | One panel per extended API: writable, `map`/`zip`, `watch`, `on_cleanup`, untracked reads, epsilon writes, pause/resume, transactions, live `describe()` |
+
+The registry in [`src/app/launcher.rs`](src/app/launcher.rs) is the single
+source of truth for launcher entries. The test
+`every_project_is_routed_and_hosted_by_main_qml` enforces the contract that
+every `Project` has a page file in `qml/pages/` and that `qml/Main.qml` both
+routes its id in `openProject()` and maps it in `pageIndex()`, so a new demo
+cannot be added without being reachable from the launcher GUI.
 
 Counter values, todo items, and the selected date are saved to `settings.json`
 in the platform configuration directory derived from `settings_path()`. Undo
@@ -235,14 +381,27 @@ files are not auto-migrated.
 ```powershell
 cargo run --example counter
 cargo run --example components
+cargo run --example reactive
+cargo run --example reactive_api
 ```
 
-Both examples load QML from the same compiled `com.rustcxxqt.starter` module:
+All four examples load QML from the same compiled `com.rustcxxqt.starter`
+module:
 
 * `examples/counter.rs` loads `qml/examples/CounterExample.qml` (`CounterModel`).
 * `examples/components.rs` loads `qml/examples/ComponentsExample.qml`
   (accordion with exclusive/non-exclusive modes, modal confirm dialog, and a
   three-step contact wizard with name/email validation).
+* `examples/reactive.rs` loads `qml/examples/ReactiveExample.qml`
+  (`ReactiveDemoModel`): edit the two names and compare `effectRuns` and
+  `computedRuns` for individual updates versus **Batch update**.
+* `examples/reactive_api.rs` loads `qml/examples/ReactiveApiExample.qml`
+  (`ReactiveApiDemoModel`): one interactive panel per extended reactivity API,
+  from `Runtime::writable` through `Runtime::transaction` and `describe()`.
+
+The reactive example windows are thin `ApplicationWindow` shells around the
+shared pages `qml/pages/Reactive.qml` and `qml/pages/ReactiveApi.qml`, which
+are the same components the main window hosts from its launcher.
 
 ## Development checks
 
@@ -277,9 +436,12 @@ Set `RUST_LOG=info` to change log verbosity (default: `warn`).
 ### Adding a new bridge experiment
 
 1. Put pure Rust state and rules in `src/app/` so they stay testable with
-   `--no-default-features`.
+   `--no-default-features`; derive `Clone + PartialEq` so the state can live in
+   a `reactive::Signal`.
 2. Add `src/bridge/<name>.rs` with `#[cxx_qt::bridge]`, a
-   `#[qobject]`/`#[qml_element]` type alias, and `impl qobject::<Name>`.
+   `#[qobject]`/`#[qml_element]` type alias, a `Runtime` + `Signal<Domain>` +
+   `Computed` + `ReactiveView` graph, and `impl qobject::<Name>` whose
+   invokables write signals inside `Runtime::batch` and call `sync()`.
 3. Export the generated type in `src/bridge/mod.rs` and add the file to
    `.files([...])` in `build.rs`.
 4. Add a `.qml` view in `qml/` and list it in `.qml_files([...])` in `build.rs`.

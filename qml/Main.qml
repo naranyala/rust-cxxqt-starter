@@ -12,9 +12,31 @@ ApplicationWindow {
     minimumHeight: 420
     visible: true
     title: qsTr("Rust cxx-qt Starter")
-    color: "#f5f7fb"
+    color: AppTheme.window
     font.family: "Segoe UI"
     font.pixelSize: 14
+
+    palette.window: AppTheme.window
+    palette.windowText: AppTheme.text
+    palette.base: AppTheme.surfaceAlt
+    palette.alternateBase: AppTheme.surfaceHover
+    palette.text: AppTheme.text
+    palette.toolTipBase: AppTheme.surfaceAlt
+    palette.toolTipText: AppTheme.text
+    palette.button: AppTheme.surfaceAlt
+    palette.buttonText: AppTheme.text
+    palette.brightText: AppTheme.text
+    palette.light: AppTheme.surfaceHover
+    palette.midlight: AppTheme.border
+    palette.dark: AppTheme.border
+    palette.mid: AppTheme.border
+    palette.shadow: "#05080f"
+    palette.highlight: AppTheme.accent
+    palette.highlightedText: AppTheme.textOnAccent
+    palette.link: AppTheme.accentHover
+    palette.linkVisited: AppTheme.accent
+    palette.placeholderText: AppTheme.textMuted
+    palette.accent: AppTheme.accent
 
     property string currentPage: "launcher"
 
@@ -22,6 +44,8 @@ ApplicationWindow {
     TodoModel { id: todoBackend }
     CalendarModel { id: calendarBackend }
     LauncherModel { id: launcherBackend }
+    ReactiveDemoModel { id: reactiveBackend }
+    ReactiveApiDemoModel { id: reactiveApiBackend }
 
     function goHome() {
         currentPage = "launcher";
@@ -29,7 +53,8 @@ ApplicationWindow {
     }
 
     function openProject(projectId) {
-        if (projectId === "counter" || projectId === "todo" || projectId === "calendar") {
+        if (projectId === "counter" || projectId === "todo" || projectId === "calendar"
+                || projectId === "reactive" || projectId === "reactive-api") {
             currentPage = projectId;
             if (projectId === "todo") {
                 todoPage.focusDraft();
@@ -45,6 +70,10 @@ ApplicationWindow {
             return 2;
         case "calendar":
             return 3;
+        case "reactive":
+            return 4;
+        case "reactive-api":
+            return 5;
         default:
             return 0;
         }
@@ -80,6 +109,18 @@ ApplicationWindow {
         Calendar {
             id: calendarPage
             calendarModel: calendarBackend
+            onBack: root.goHome()
+        }
+
+        Reactive {
+            id: reactivePage
+            demoModel: reactiveBackend
+            onBack: root.goHome()
+        }
+
+        ReactiveApi {
+            id: reactiveApiPage
+            demoModel: reactiveApiBackend
             onBack: root.goHome()
         }
     }
